@@ -190,3 +190,11 @@ def test_console_requires_tls(platform):
         conn = http.client.HTTPConnection("127.0.0.1", platform.settings.console.port, timeout=5)
         conn.request("GET", "/")
         conn.getresponse().read()
+
+
+def test_port_conflict_message_names_the_port(platform):
+    import pytest as _pytest
+    other = DemoPlatform(platform.config_path)
+    other.settings.ca_download.port = platform.settings.ca_download.port
+    with _pytest.raises(OSError, match=str(platform.settings.ca_download.port)):
+        other.start_web()

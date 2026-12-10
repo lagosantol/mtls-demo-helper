@@ -95,10 +95,22 @@ class DemoPlatform:
         from mtls_demo_helper.web.console import create_console_server
 
         servers = [
-            create_ca_download_server(self.settings.ca_download.bind, self.settings.ca_download.port, self.store),
-            create_console_server(self),
+            ("CA download", self.settings.ca_download.bind, self.settings.ca_download.port),
+            ("console", self.settings.console.bind, self.settings.console.port),
         ]
-        for server in servers:
+        created = []
+        try:
+            created.append(create_ca_download_server(servers[0][1], servers[0][2], self.store))
+            created.append(create_console_server(self))
+        except OSError as exc:
+            for server in created:
+                server.server_close()
+            failing = servers[len(created)]
+            raise OSError(
+                f"Cannot listen on {failing[1]}:{failing[2]} for the {failing[0]} ({exc}); "
+                "is another program using this port? Change it in the YAML file."
+            ) from exc
+        for server in created:
             thread = threading.Thread(target=server.serve_forever, daemon=True, name="web")
             thread.start()
             self._web.append((server, thread))

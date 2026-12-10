@@ -12,7 +12,8 @@ from pathlib import Path
 
 from mtls_demo_helper import __version__
 from mtls_demo_helper.app import DemoPlatform
-from mtls_demo_helper.config.settings import ConfigError
+from mtls_demo_helper.config.passwords import generate_password, hash_password
+from mtls_demo_helper.config.settings import ConfigError, save_settings
 
 DEFAULT_CONFIG = Path("mtls-demo-helper.yaml")
 
@@ -30,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="create the configuration file and the server CAs, then exit")
     commands.add_parser("run", help="start the platform (creates the configuration file if missing)")
+    commands.add_parser("reset-password", help="generate a new admin password and print it once")
     return parser
 
 
@@ -50,6 +52,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         platform = DemoPlatform(args.config)
     except ConfigError as exc:
         raise SystemExit(f"Configuration error: {exc}") from exc
+    if args.command == "reset-password":
+        password = generate_password()
+        platform.settings.console.password_hash = hash_password(password)
+        save_settings(platform.config_path, platform.settings)
+        print(f"New password for {platform.settings.console.username} (shown only once): {password}")
+        return
     _announce(platform)
     if args.command == "init":
         return

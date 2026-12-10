@@ -22,3 +22,13 @@ def test_init_creates_configuration_and_prints_password_once(tmp_path, capsys):
     assert config.exists()
     main(["--config", str(config), "init"])
     assert "Admin password" not in capsys.readouterr().out
+
+
+def test_reset_password_prints_a_new_password_and_changes_the_hash(tmp_path, capsys):
+    config = tmp_path / "demo.yaml"
+    main(["--config", str(config), "init"])
+    before = config.read_text(encoding="utf-8")
+    capsys.readouterr()
+    main(["--config", str(config), "reset-password"])
+    assert "New password" in capsys.readouterr().out
+    assert config.read_text(encoding="utf-8") != before
