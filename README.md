@@ -4,10 +4,12 @@ An offline demonstration platform for mutual TLS. It runs configurable
 certificate authorities and TLS/mTLS services on separate ports, and is
 managed from a web console. It needs no cloud account.
 
-> **Status: 0.1.0 development.** Implemented so far: the PKI (server CAs, client
-> CAs, trusted CAs), the YAML configuration and TCP ECHO services over mTLS in
-> every profile. The console, the CA download and the other services are **not
-> implemented yet**; see [RELEASE_NOTES.md](RELEASE_NOTES.md) and
+> **Status: 0.1.0 development.** Implemented so far: the PKI, the YAML
+> configuration, TCP ECHO services over mTLS in every profile, the HTTPS console
+> (`https://127.0.0.1:8443/`, login `admin`, password printed once at first start)
+> and the CA download (`http://127.0.0.1:8880/ca/<profile>`). TCP IN, TCP OUT,
+> HTTP and MQTT services are **not implemented yet**; see
+> [RELEASE_NOTES.md](RELEASE_NOTES.md) and
 > [docs/architecture.md](docs/architecture.md).
 > This is a rewrite of `mqtts_demo_helper` and is not compatible with it.
 

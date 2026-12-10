@@ -1,15 +1,15 @@
 # Copyright 2026 Avnet, Inc.
 # SPDX-License-Identifier: Apache-2.0
-"""The demo platform: configuration, PKI and service manager wired together."""
+"""The demo platform: configuration, PKI, service manager and web front ends."""
 
 from __future__ import annotations
 
 import logging
+import threading
 from pathlib import Path
 
-from cryptography.hazmat.primitives import hashes
-
 from mtls_demo_helper.config.settings import ServiceSpec, load_or_create_settings, save_settings
+from mtls_demo_helper.pki.authority import fingerprint_sha256
 from mtls_demo_helper.pki.store import PKIStore
 from mtls_demo_helper.profiles import PROFILES
 from mtls_demo_helper.services.manager import ServiceManager
@@ -23,10 +23,12 @@ class DemoPlatform:
         self.settings, self.generated_password = load_or_create_settings(self.config_path)
         self.store = PKIStore(self.settings.data_dir)
         self.manager = ServiceManager(self.store, self.settings.server_names)
+        self.lock = threading.RLock()
+        self._web: list[tuple[object, threading.Thread]] = []
 
     def ca_fingerprints(self) -> dict[str, str]:
         return {
-            profile.id: self.store.server_ca(profile).certificate.fingerprint(hashes.SHA256()).hex(":").upper()
+            profile.id: fingerprint_sha256(self.store.server_ca(profile).certificate)
             for profile in PROFILES.values()
         }
 
@@ -42,38 +44,69 @@ class DemoPlatform:
                     failures[spec.name] = str(exc)
         return failures
 
-    def add_service(self, spec: ServiceSpec, *, start: bool = True) -> None:
-        self.settings.services.append(spec)
-        try:
-            self.settings.validate()
-        except ValueError:
-            self.settings.services.remove(spec)
-            raise
-        save_settings(self.config_path, self.settings)
-        if start and spec.enabled:
-            self.manager.start(spec)
-
-    def remove_service(self, name: str) -> None:
-        spec = self._spec(name)
-        try:
-            self.manager.stop(name)
-        except KeyError:
-            pass
-        self.settings.services.remove(spec)
-        save_settings(self.config_path, self.settings)
-
-    def _spec(self, name: str) -> ServiceSpec:
+    def spec(self, name: str) -> ServiceSpec:
         for spec in self.settings.services:
             if spec.name == name:
                 return spec
         raise KeyError(f"Unknown service {name!r}")
 
+    def add_service(self, spec: ServiceSpec, *, start: bool = True) -> None:
+        with self.lock:
+            self.settings.services.append(spec)
+            try:
+                self.settings.validate()
+            except ValueError:
+                self.settings.services.remove(spec)
+                raise
+            save_settings(self.config_path, self.settings)
+            if start and spec.enabled:
+                self.manager.start(spec)
+
+    def remove_service(self, name: str) -> None:
+        with self.lock:
+            spec = self.spec(name)
+            try:
+                self.manager.stop(name)
+            except KeyError:
+                pass
+            self.manager.forget(name)
+            self.settings.services.remove(spec)
+            save_settings(self.config_path, self.settings)
+
     def start_service(self, name: str) -> None:
-        self.manager.start(self._spec(name))
+        with self.lock:
+            spec = self.spec(name)
+            self.manager.start(spec)
+            if not spec.enabled:
+                spec.enabled = True
+                save_settings(self.config_path, self.settings)
 
     def stop_service(self, name: str) -> None:
-        self._spec(name)
-        self.manager.stop(name)
+        with self.lock:
+            spec = self.spec(name)
+            self.manager.stop(name)
+            if spec.enabled:
+                spec.enabled = False
+                save_settings(self.config_path, self.settings)
+
+    def start_web(self) -> None:
+        """Start the CA download endpoint and the HTTPS console in background threads."""
+        from mtls_demo_helper.web.ca_download import create_ca_download_server
+        from mtls_demo_helper.web.console import create_console_server
+
+        servers = [
+            create_ca_download_server(self.settings.ca_download.bind, self.settings.ca_download.port, self.store),
+            create_console_server(self),
+        ]
+        for server in servers:
+            thread = threading.Thread(target=server.serve_forever, daemon=True, name="web")
+            thread.start()
+            self._web.append((server, thread))
 
     def shutdown(self) -> None:
+        for server, thread in self._web:
+            server.shutdown()  # type: ignore[attr-defined]
+            server.server_close()  # type: ignore[attr-defined]
+            thread.join(timeout=5)
+        self._web.clear()
         self.manager.stop_all()

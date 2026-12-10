@@ -9,6 +9,7 @@ server_names: [localhost, 127.0.0.1, "::1"]   # names/IPs placed in the server c
 console:
   bind: 127.0.0.1          # use 0.0.0.0 to administer from another machine
   port: 8443
+  profile: ecdsa-secp256r1 # server CA/certificate used by the console itself
   username: admin
   # scrypt hash generated at first start; replace it only with another hash.
   password_hash: "scrypt$..."

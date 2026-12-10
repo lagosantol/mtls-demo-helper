@@ -47,6 +47,14 @@ class ConsoleSettings:
     port: int = 8443
     username: str = "admin"
     password_hash: str = ""
+    profile: str = "ecdsa-secp256r1"
+
+
+def _console_profile(value: Any) -> str:
+    try:
+        return get_profile(str(value)).id
+    except ValueError as exc:
+        raise ConfigError(f"console profile: {exc}") from exc
 
 
 @dataclass
@@ -137,6 +145,7 @@ class Settings:
             "console": {
                 "bind": self.console.bind, "port": self.console.port,
                 "username": self.console.username, "password_hash": self.console.password_hash,
+                "profile": self.console.profile,
             },
             "ca_download": {"bind": self.ca_download.bind, "port": self.ca_download.port},
             "services": [spec.to_dict() for spec in self.services],
@@ -166,6 +175,7 @@ class Settings:
                 port=_port(console.get("port", 8443), "console port"),
                 username=str(console.get("username", "admin")),
                 password_hash=str(console.get("password_hash", "")),
+                profile=_console_profile(console.get("profile", "ecdsa-secp256r1")),
             ),
             ca_download=CADownloadSettings(
                 bind=str(download.get("bind", "127.0.0.1")),

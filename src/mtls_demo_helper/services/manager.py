@@ -116,6 +116,13 @@ class ServiceManager:
         with self._lock:
             return list(self._runtimes.values())
 
+    def forget(self, name: str) -> None:
+        """Drop the history of a service that is no longer running."""
+        with self._lock:
+            runtime = self._runtimes.get(name)
+            if runtime is not None and runtime.status not in ("starting", "running"):
+                del self._runtimes[name]
+
     def start(self, spec: ServiceSpec, *, timeout: float = START_TIMEOUT) -> ServiceRuntime:
         """Start an instance and wait until it listens or fails."""
         with self._lock:

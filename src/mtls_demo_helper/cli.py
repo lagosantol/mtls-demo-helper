@@ -54,6 +54,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     if args.command == "init":
         return
     failures = platform.start_enabled_services()
+    try:
+        platform.start_web()
+    except OSError as exc:
+        platform.shutdown()
+        raise SystemExit(f"Cannot start the web interfaces: {exc}") from exc
+    settings = platform.settings
+    print(f"Console: https://{settings.console.bind}:{settings.console.port}/ (login {settings.console.username})")
+    print(f"Server CA download (HTTP, educational): http://{settings.ca_download.bind}:{settings.ca_download.port}/ca/<profile>")
     for spec in platform.settings.services:
         if spec.name not in failures and spec.enabled:
             print(f"Service {spec.name}: {spec.type} on port {spec.port} ({spec.profile}, TLS {spec.tls_version})")
