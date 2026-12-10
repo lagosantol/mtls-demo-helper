@@ -32,3 +32,19 @@ def test_reset_password_prints_a_new_password_and_changes_the_hash(tmp_path, cap
     main(["--config", str(config), "reset-password"])
     assert "New password" in capsys.readouterr().out
     assert config.read_text(encoding="utf-8") != before
+
+
+def test_init_creates_a_trusted_client_ca_per_profile_and_default_services(tmp_path):
+    from mtls_demo_helper.app import DemoPlatform
+    from mtls_demo_helper.profiles import PROFILES
+
+    main(["--config", str(tmp_path / "demo.yaml"), "init"])
+    platform = DemoPlatform(tmp_path / "demo.yaml")
+    expected = sorted(f"TestClientCA-{p}" for p in PROFILES)
+    assert platform.store.list_client_cas() == expected
+    assert sorted(p.stem for p in platform.store.trusted_certificates()) == expected
+    for name in expected:
+        assert platform.store.client_ca(name).common_name == name
+    assert sorted(s.name for s in platform.settings.services) == sorted(
+        ["echo-rsa-2048", "echo-rsa-4096", "echo-ecdsa-secp256r1", "echo-ecdsa-secp384r1", "echo-eddsa-ed25519", "echo-ml-dsa-87"]
+    )

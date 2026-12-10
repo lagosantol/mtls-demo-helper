@@ -7,6 +7,9 @@
 - Project skeleton for `mtls-demo-helper`: package layout, `mtls-demo-helper` command
   placeholder, tests, CI and documentation.
 - Design of the platform in `docs/architecture.md`.
+- Defaults: six TCP ECHO services (ports 9001-9006, one per profile) in a new
+  configuration, and one trusted client CA per profile named and issued as
+  `CN=TestClientCA-<profile>`, created at start-up when missing.
 - Phase 2: HTTPS console (TLS 1.3, password login, CSRF-protected forms, session
   cookie) with dashboard, server CA, client CA (create, issue from a CSR or a public
   key + CN, trust/untrust) and service pages (create, start, stop, delete,

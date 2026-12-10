@@ -111,6 +111,9 @@ def default_services() -> list[ServiceSpec]:
         ServiceSpec(name="echo-rsa-2048", type="tcp-echo", port=9001, profile="rsa-2048"),
         ServiceSpec(name="echo-ecdsa-secp256r1", type="tcp-echo", port=9002, profile="ecdsa-secp256r1"),
         ServiceSpec(name="echo-ml-dsa-87", type="tcp-echo", port=9003, profile="ml-dsa-87"),
+        ServiceSpec(name="echo-rsa-4096", type="tcp-echo", port=9004, profile="rsa-4096"),
+        ServiceSpec(name="echo-ecdsa-secp384r1", type="tcp-echo", port=9005, profile="ecdsa-secp384r1"),
+        ServiceSpec(name="echo-eddsa-ed25519", type="tcp-echo", port=9006, profile="eddsa-ed25519"),
     ]
 
 

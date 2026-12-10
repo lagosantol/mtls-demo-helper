@@ -20,7 +20,7 @@ from mtls_demo_helper.pki.authority import (
     profile_of_key,
 )
 from mtls_demo_helper.pki.keys import generate_key, load_private_key, public_key_der, write_private_key
-from mtls_demo_helper.profiles import Profile, get_profile
+from mtls_demo_helper.profiles import PROFILES, Profile, get_profile
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 MAX_PEM_BYTES = 1024 * 1024
@@ -42,6 +42,10 @@ class ServerIdentity:
     ca_certificate: Path
     certificate: Path
     key: Path
+
+
+def client_ca_common_name(profile: Profile | str) -> str:
+    return f"TestClientCA-{get_profile(profile).id}"
 
 
 class PKIStore:
@@ -124,16 +128,29 @@ class PKIStore:
         base = self.data_dir / "client-ca"
         return sorted(p.name for p in base.iterdir() if (p / "ca.crt").exists()) if base.is_dir() else []
 
-    def create_client_ca(self, name: str, profile: Profile | str, *, trust: bool = True) -> CertificateAuthority:
+    def create_client_ca(
+        self, name: str, profile: Profile | str, *, trust: bool = True, common_name: str | None = None
+    ) -> CertificateAuthority:
         """Create a client CA with its private key; by default also trust it."""
         directory = self._client_dir(name)
         if (directory / "ca.crt").exists():
             raise FileExistsError(f"Client CA {name!r} already exists")
-        authority = CertificateAuthority.create(f"mtls-demo-helper Client CA ({name})", get_profile(profile))
+        profile = get_profile(profile)
+        authority = CertificateAuthority.create(common_name or client_ca_common_name(profile), profile)
         authority.save(directory / "ca.crt", directory / "ca.key")
         if trust:
             self.trust_certificate(name, certificate_pem(authority.certificate))
         return authority
+
+    def ensure_default_client_cas(self) -> list[str]:
+        """Create one trusted client CA per profile, named like its CN; return the new ones."""
+        created = []
+        for profile in PROFILES.values():
+            name = client_ca_common_name(profile)
+            if not (self._client_dir(name) / "ca.crt").exists():
+                self.create_client_ca(name, profile)
+                created.append(name)
+        return created
 
     def client_ca(self, name: str) -> CertificateAuthority:
         directory = self._client_dir(name)

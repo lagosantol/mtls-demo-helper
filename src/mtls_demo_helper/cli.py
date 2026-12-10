@@ -58,6 +58,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         save_settings(platform.config_path, platform.settings)
         print(f"New password for {platform.settings.console.username} (shown only once): {password}")
         return
+    platform.store.ensure_default_client_cas()
     _announce(platform)
     if args.command == "init":
         return
