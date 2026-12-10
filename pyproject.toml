@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mtls-demo-helper"
+version = "0.1.0.dev0"
+description = "Offline mutual-TLS demonstration platform: configurable CAs and TLS/mTLS services with a web console"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [
+    { name = "Avnet" },
+    { name = "Laurent Lagosanto", email = "laurent.lagosanto@avnet.eu" },
+]
+dependencies = [
+    "cryptography>=44.0",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+mqtt = [
+    "amqtt",
+]
+test = [
+    "pytest",
+    "pytest-asyncio",
+    "pytest-cov",
+    "paho-mqtt",
+]
+
+[project.scripts]
+mtls-demo-helper = "mtls_demo_helper.cli:main"
+
+[project.urls]
+License = "https://www.apache.org/licenses/LICENSE-2.0"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+mtls_demo_helper = ["web/templates/*", "web/static/*", "config/*.yaml", "*.cnf"]

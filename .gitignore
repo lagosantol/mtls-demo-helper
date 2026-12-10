@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+.vscode/settings.json
+
+# Runtime state: private keys, generated config and logs must never be committed.
+/data/
+/mtls-demo-helper.yaml
+*.key
+*.log

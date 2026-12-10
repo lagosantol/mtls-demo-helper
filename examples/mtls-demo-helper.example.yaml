@@ -1,0 +1,29 @@
+# DRAFT of the planned configuration format (phase 1); nothing reads it yet.
+# The platform rewrites this file when the console changes the configuration.
+
+console:
+  bind: 127.0.0.1          # use 0.0.0.0 to administer from another machine
+  port: 8443
+  username: admin
+  # scrypt hash generated at first start; replace it only with another hash.
+  password_hash: "scrypt$..."
+
+ca_download:               # unauthenticated, educational only
+  bind: 127.0.0.1
+  port: 8880
+
+trusted_client_cas:        # global list shared by every mTLS service
+  - name: lab-device-ca
+    certificate: data/trusted/lab-device-ca.crt
+
+services:
+  - name: echo-ecdsa
+    type: tcp-echo         # tcp-in | tcp-out | tcp-echo | http | mqtt
+    port: 9001
+    profile: ecdsa-secp256r1
+    tls_version: "1.2"
+  - name: web-pqc
+    type: http
+    port: 9002
+    profile: ml-dsa-87
+    tls_version: "1.3"     # ML-DSA-87 requires TLS 1.3
