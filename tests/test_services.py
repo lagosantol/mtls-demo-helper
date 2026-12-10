@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -89,7 +90,14 @@ def wait_for(predicate, timeout=15):
     return False
 
 
-MATRIX = [(p, v) for p in PROFILES for v in get_profile(p).tls_versions]
+PQC_TLS = ssl.OPENSSL_VERSION_INFO >= (3, 5)
+MATRIX = [
+    pytest.param(
+        p, v,
+        marks=pytest.mark.skipif(get_profile(p).is_pqc and not PQC_TLS, reason="ML-KEM/ML-DSA in TLS needs OpenSSL 3.5+"),
+    )
+    for p in PROFILES for v in get_profile(p).tls_versions
+]
 
 
 @pytest.mark.parametrize("profile_id,tls", MATRIX)
@@ -157,7 +165,7 @@ def test_port_conflict_fails_the_service(platform):
         blocker.bind(("0.0.0.0", 0))
         blocker.listen()
         port = blocker.getsockname()[1]
-        with pytest.raises(RuntimeError, match="port"):
+        with pytest.raises(RuntimeError, match="Cannot listen"):
             platform.add_service(ServiceSpec(name="echo", type="tcp-echo", port=port, profile="ecdsa-secp256r1"))
     assert platform.manager.runtime("echo").status == "failed"
 
