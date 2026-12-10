@@ -183,3 +183,14 @@ def test_configuration_is_persisted_and_services_reloaded(tmp_path):
         assert second.manager.runtime("echo").status == "running"
     finally:
         second.shutdown()
+
+
+@pytest.mark.parametrize("server_tls,client_tls", [("1.3", "1.2"), ("1.2", "1.3")])
+def test_service_refuses_a_client_with_another_tls_version(platform, tmp_path, server_tls, client_tls):
+    port = free_port()
+    platform.add_service(ServiceSpec(name="echo", type="tcp-echo", port=port, profile="ecdsa-secp256r1", tls_version=server_tls))
+    device = Device(platform, tmp_path, "lab", "ecdsa-secp256r1", "device-1")
+    result = device.run(platform, port, "ecdsa-secp256r1", client_tls)
+    assert result.get("reply") != "hello"
+    runtime = platform.manager.runtime("echo")
+    assert wait_for(lambda: any(e["event"] == "denied" for e in runtime.events))
