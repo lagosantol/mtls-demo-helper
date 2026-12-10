@@ -1,14 +1,18 @@
 # Copyright 2026 Avnet, Inc.
 # SPDX-License-Identifier: Apache-2.0
-"""Command-line entry point (platform start-up is implemented in phase 1)."""
+"""Command-line entry point."""
 
 from __future__ import annotations
 
 import argparse
+import logging
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 
 from mtls_demo_helper import __version__
+from mtls_demo_helper.app import DemoPlatform
+from mtls_demo_helper.config.settings import ConfigError
 
 DEFAULT_CONFIG = Path("mtls-demo-helper.yaml")
 
@@ -23,9 +27,42 @@ def build_parser() -> argparse.ArgumentParser:
         "--config", type=Path, default=DEFAULT_CONFIG,
         help=f"YAML configuration file (default: {DEFAULT_CONFIG})",
     )
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="create the configuration file and the server CAs, then exit")
+    commands.add_parser("run", help="start the platform (creates the configuration file if missing)")
     return parser
 
 
+def _announce(platform: DemoPlatform) -> None:
+    if platform.generated_password:
+        print(f"Admin account: {platform.settings.console.username}")
+        print(f"Admin password (shown only once): {platform.generated_password}")
+        print(f"Configuration written to {platform.config_path}")
+    print("Server CA SHA-256 fingerprints:")
+    for profile, fingerprint in platform.ca_fingerprints().items():
+        print(f"  {profile}: {fingerprint}")
+
+
 def main(argv: Sequence[str] | None = None) -> None:
-    build_parser().parse_args(argv)
-    raise SystemExit("The platform is not implemented yet; see RELEASE_NOTES.md")
+    args = build_parser().parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    try:
+        platform = DemoPlatform(args.config)
+    except ConfigError as exc:
+        raise SystemExit(f"Configuration error: {exc}") from exc
+    _announce(platform)
+    if args.command == "init":
+        return
+    failures = platform.start_enabled_services()
+    for spec in platform.settings.services:
+        if spec.name not in failures and spec.enabled:
+            print(f"Service {spec.name}: {spec.type} on port {spec.port} ({spec.profile}, TLS {spec.tls_version})")
+    for name, error in failures.items():
+        print(f"Service {name} failed: {error}")
+    print("Press Ctrl+C to stop.")
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        platform.shutdown()

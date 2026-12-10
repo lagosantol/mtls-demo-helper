@@ -4,9 +4,11 @@ An offline demonstration platform for mutual TLS. It runs configurable
 certificate authorities and TLS/mTLS services on separate ports, and is
 managed from a web console. It needs no cloud account.
 
-> **Status: 0.1.0 development.** This repository contains the project
-> skeleton and the design. The platform described below is **not implemented
-> yet**; see [RELEASE_NOTES.md](RELEASE_NOTES.md) and [docs/architecture.md](docs/architecture.md).
+> **Status: 0.1.0 development.** Implemented so far: the PKI (server CAs, client
+> CAs, trusted CAs), the YAML configuration and TCP ECHO services over mTLS in
+> every profile. The console, the CA download and the other services are **not
+> implemented yet**; see [RELEASE_NOTES.md](RELEASE_NOTES.md) and
+> [docs/architecture.md](docs/architecture.md).
 > This is a rewrite of `mqtts_demo_helper` and is not compatible with it.
 
 ## Planned features
@@ -45,6 +47,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[test]"
 mtls-demo-helper --version
+mtls-demo-helper run   # creates mtls-demo-helper.yaml; prints the admin password once
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing, and

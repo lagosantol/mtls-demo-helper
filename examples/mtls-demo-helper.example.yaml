@@ -1,5 +1,10 @@
-# DRAFT of the planned configuration format (phase 1); nothing reads it yet.
-# The platform rewrites this file when the console changes the configuration.
+# Example configuration (read by `mtls-demo-helper run`).
+# `mtls-demo-helper run` creates this file at first start with a generated admin
+# password; the platform rewrites it (without comments) when the configuration changes.
+# Trusted client CAs are not listed here: they are the *.crt files in <data_dir>/trusted.
+
+data_dir: data
+server_names: [localhost, 127.0.0.1, "::1"]   # names/IPs placed in the server certificates
 
 console:
   bind: 127.0.0.1          # use 0.0.0.0 to administer from another machine
@@ -12,18 +17,14 @@ ca_download:               # unauthenticated, educational only
   bind: 127.0.0.1
   port: 8880
 
-trusted_client_cas:        # global list shared by every mTLS service
-  - name: lab-device-ca
-    certificate: data/trusted/lab-device-ca.crt
-
 services:
   - name: echo-ecdsa
-    type: tcp-echo         # tcp-in | tcp-out | tcp-echo | http | mqtt
+    type: tcp-echo         # available now: tcp-echo (tcp-in, tcp-out, http, mqtt planned)
     port: 9001
-    profile: ecdsa-secp256r1
+    profile: ecdsa-secp256r1   # rsa-2048 | rsa-4096 | ecdsa-secp256r1 | ecdsa-secp384r1 | eddsa-ed25519 | ml-dsa-87
     tls_version: "1.2"
-  - name: web-pqc
-    type: http
+  - name: echo-pqc
+    type: tcp-echo
     port: 9002
     profile: ml-dsa-87
     tls_version: "1.3"     # ML-DSA-87 requires TLS 1.3

@@ -19,8 +19,8 @@ Design agreed for 0.1.0. Items marked *open* are not decided.
 
 ## Configuration
 
-An editable YAML file holds the console, CA download, trusted client CAs and
-services. The console rewrites it; services restart from it. The admin password
+An editable YAML file holds the console, CA download and
+services. Trusted client CAs are the certificates in `<data_dir>/trusted`. The console rewrites it; services restart from it. The admin password
 is stored as a hash. CA private keys live in a separate data directory with
 restricted permissions and are never served. See `examples/mtls-demo-helper.example.yaml`.
 
