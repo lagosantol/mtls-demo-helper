@@ -7,6 +7,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+BOTH_TLS = "1.2-1.3"
+
 
 class Algorithm(str, Enum):
     RSA = "rsa"
@@ -30,16 +32,21 @@ class Profile:
         return ("1.3",) if self.min_tls == "1.3" else ("1.2", "1.3")
 
     @property
+    def tls_modes(self) -> tuple[str, ...]:
+        """Values a service may be configured with; "1.2-1.3" accepts both versions."""
+        return self.tls_versions if len(self.tls_versions) == 1 else (*self.tls_versions, BOTH_TLS)
+
+    @property
     def default_tls_version(self) -> str:
-        return self.tls_versions[-1]
+        return self.tls_modes[-1]
 
     @property
     def is_pqc(self) -> bool:
         return self.algorithm is Algorithm.MLDSA
 
     def validate_tls_version(self, version: str) -> str:
-        if version not in self.tls_versions:
-            allowed = ", ".join(self.tls_versions)
+        if version not in self.tls_modes:
+            allowed = ", ".join(self.tls_modes)
             raise ValueError(f"{self.label} supports TLS {allowed}, not {version}")
         return version
 

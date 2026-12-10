@@ -7,6 +7,8 @@
 - Project skeleton for `mtls-demo-helper`: package layout, `mtls-demo-helper` command
   placeholder, tests, CI and documentation.
 - Design of the platform in `docs/architecture.md`.
+- TLS mode `1.2-1.3` (accept both versions) is the default for classical profiles;
+  ML-DSA-87 stays TLS 1.3 only.
 - Defaults: six TCP ECHO services (ports 9001-9006, one per profile) in a new
   configuration, and one trusted client CA per profile named and issued as
   `CN=TestClientCA-<profile>`, created at start-up when missing.

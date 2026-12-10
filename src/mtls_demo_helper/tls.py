@@ -14,7 +14,7 @@ import ssl
 from collections.abc import Iterable
 from pathlib import Path
 
-from mtls_demo_helper.profiles import Profile
+from mtls_demo_helper.profiles import BOTH_TLS, Profile
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 CLASSICAL_CONFIG = PACKAGE_DIR / "openssl-classical.cnf"
@@ -39,6 +39,10 @@ def check_policy(profile: Profile) -> None:
 
 
 def _pin_version(context: ssl.SSLContext, tls_version: str) -> None:
+    if tls_version == BOTH_TLS:
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.maximum_version = ssl.TLSVersion.TLSv1_3
+        return
     version = _VERSIONS[tls_version]
     context.minimum_version = version
     context.maximum_version = version

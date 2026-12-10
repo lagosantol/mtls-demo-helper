@@ -42,6 +42,8 @@ managed from a web console. It needs no cloud account.
 The signature algorithm of the certificate and the TLS key-exchange group are
 separate choices. Unsupported combinations are rejected.
 
+A service accepts TLS `1.2`, `1.3` or `1.2-1.3` (both; the default for classical profiles). ML-DSA-87 services are always TLS 1.3.
+
 ## Install and run (from a checkout)
 
 ```powershell

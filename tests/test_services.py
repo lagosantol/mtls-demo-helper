@@ -194,3 +194,20 @@ def test_service_refuses_a_client_with_another_tls_version(platform, tmp_path, s
     assert result.get("reply") != "hello"
     runtime = platform.manager.runtime("echo")
     assert wait_for(lambda: any(e["event"] == "denied" for e in runtime.events))
+
+
+@pytest.mark.parametrize("client_tls", ["1.2", "1.3"])
+def test_default_service_accepts_both_tls_versions(platform, tmp_path, client_tls):
+    port = free_port()
+    spec = ServiceSpec(name="echo", type="tcp-echo", port=port, profile="ecdsa-secp256r1")
+    assert spec.tls_version == "1.2-1.3"
+    platform.add_service(spec)
+    device = Device(platform, tmp_path, "lab", "ecdsa-secp256r1", "device-1")
+    result = device.run(platform, port, "ecdsa-secp256r1", client_tls)
+    assert result["reply"] == "hello" and result["version"] == f"TLSv{client_tls}"
+
+
+def test_ml_dsa_only_supports_tls_13():
+    assert ServiceSpec(name="pq", type="tcp-echo", port=9, profile="ml-dsa-87").tls_version == "1.3"
+    with pytest.raises(ValueError):
+        ServiceSpec(name="pq", type="tcp-echo", port=9, profile="ml-dsa-87", tls_version="1.2-1.3")

@@ -383,7 +383,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             f"<label>Type <select name=type>{types}</select></label>"
             '<label>Port <input name="port" type="number" min="1" max="65535" required></label>'
             f"<label>Profile (one per port) <select name=profile>{profiles}</select></label>"
-            '<label>TLS version <select name=tls_version><option>1.3</option><option>1.2</option></select>'
+            '<label>TLS version <select name=tls_version><option value="">default (1.2 and 1.3; ML-DSA: 1.3)</option><option>1.3</option><option>1.2</option><option>1.2-1.3</option></select>'
             " (ML-DSA-87 requires 1.3)</label><button>Create and start</button></form></fieldset>"
         )
         self._send(200, self._page("Services", self._notice() + body, session, "/services", refresh=0))

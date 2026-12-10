@@ -23,7 +23,7 @@ services:
     type: tcp-echo         # available now: tcp-echo (tcp-in, tcp-out, http, mqtt planned)
     port: 9001
     profile: ecdsa-secp256r1   # rsa-2048 | rsa-4096 | ecdsa-secp256r1 | ecdsa-secp384r1 | eddsa-ed25519 | ml-dsa-87
-    tls_version: "1.2"
+    tls_version: "1.2-1.3"  # 1.2 | 1.3 | 1.2-1.3 (default for classical profiles)
   - name: echo-pqc
     type: tcp-echo
     port: 9002
