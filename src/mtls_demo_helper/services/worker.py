@@ -44,6 +44,8 @@ async def run(config: ServerConfig) -> int:
                 command = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(command, dict):
+                continue
             if command.get("cmd") == "stop":
                 break
             if command.get("cmd") == "disconnect" and isinstance(command.get("id"), int):

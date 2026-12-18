@@ -30,8 +30,7 @@ python -m pip install --upgrade pip
 python -m pip install -e ".[test]"
 ```
 
-`requirements.txt` lists all dependencies, including the optional MQTT broker
-used by the MQTT service.
+`requirements.txt` lists the runtime and test dependencies.
 
 ## Repository layout
 
@@ -57,8 +56,7 @@ prevent connections to PyPI.
 python -m pytest -v -m "not pqc"
 ```
 
-The PQC policy files are introduced with the TLS layer in phase 1; CI will then
-run the PQC suite with the isolated policy.
+The CI workflow runs the PQC suite with the isolated policy.
 
 ## Propose a change
 

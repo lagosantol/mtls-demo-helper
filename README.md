@@ -1,34 +1,37 @@
 # mTLS Demo Helper
 
-An offline demonstration platform for mutual TLS. It runs configurable
-certificate authorities and TLS/mTLS services on separate ports, and is
-managed from a web console. It needs no cloud account.
+An offline mutual-TLS demonstration platform. It runs configurable certificate
+authorities and TCP ECHO services on separate ports, managed from an HTTPS
+console. It needs no cloud account.
 
-> **Status: 0.1.0 development.** Implemented so far: the PKI, the YAML
-> configuration, TCP ECHO services over mTLS in every profile, the HTTPS console
-> (`https://127.0.0.1:8443/`, login `admin`, password printed once at first start)
-> and the CA download (`http://127.0.0.1:8880/ca/<profile>`). TCP IN, TCP OUT,
-> HTTP and MQTT services are **not implemented yet**; see
-> [RELEASE_NOTES.md](RELEASE_NOTES.md) and
+> **Version: 0.2.0.dev0.** Supported interfaces are the TCP ECHO service over
+> mTLS, the HTTPS administration console, and the educational server-CA
+> download. See [RELEASE_NOTES.md](RELEASE_NOTES.md) and
 > [docs/architecture.md](docs/architecture.md).
-> This is a rewrite of `mqtts_demo_helper` and is not compatible with it.
 
-## Planned features
+## Features
 
-- **Administration console** on HTTPS port `8443` (TLS, not mTLS), login
-  `admin` with a password generated at first start and shown in the console.
+- **Administration console** on HTTPS port `8443` (TLS, not mTLS). On first
+  start it generates an `admin` password and prints it once.
 - **CA download** on HTTP port `8880`: `GET /ca/<profile>` returns a server CA
-  certificate. It is unauthenticated and **educational only**, not for production;
-  verify the CA fingerprint shown in the console through another channel.
-- **Certificate authorities**: create server and client CAs, issue server
-  certificates, issue client certificates from a CSR or from a public key plus
-  the wanted CN, and upload trusted client CAs (one global list).
-- **Services**, each instance with its own port and one TLS profile:
-  TCP IN, TCP OUT, TCP ECHO, HTTP (`GET /index.html` only, displaying the
-  request) and MQTT (subscribe, publish from a device, publish from the server).
-- **Per-instance monitoring**: connection events and logs, client
-  disconnection and service stop.
-- **Configuration** kept in an editable YAML file; services restart with it.
+  certificate. This is unauthenticated and educational only; verify the CA
+  fingerprint shown in the console through another channel.
+- **Certificate authorities**: server CAs and certificates, client CAs,
+  certificate issuance from a CSR or a public key plus common name, and a
+  global list of trusted client CAs.
+- **Certificate issuance API** on the HTTPS console port, authenticated with a
+  bearer API key managed by the console. Issued client certificates and their
+  metadata are retained in `client-certificates.sqlite3` under `data_dir`;
+  CSRs and private keys are not stored there.
+- **TCP ECHO services**, each on its own port with a selected TLS profile.
+  The console can start, stop and delete services, disconnect clients, and show
+  connection events and logs.
+- **Responsive console** with dashboard summaries and recent events. Optional
+  JavaScript enhances name suggestions, copy buttons, action confirmations and
+  submission feedback. Forms remain usable without JavaScript; no external
+  assets are loaded.
+- **Editable YAML configuration**. The demonstration console password and API
+  keys are stored in plaintext in this file.
 
 ## Profiles
 
@@ -40,11 +43,29 @@ managed from a web console. It needs no cloud account.
 | ML-DSA-87 | 1.3 only (with ML-KEM-768) |
 
 The signature algorithm of the certificate and the TLS key-exchange group are
-separate choices. Unsupported combinations are rejected.
+separate choices. A service accepts TLS `1.2`, `1.3`, or `1.2-1.3` where
+supported; both versions are the default for classical profiles. ML-DSA-87
+requires `cryptography` 47.0 or newer and Python linked with OpenSSL 3.5 or
+newer for TLS.
 
-A service accepts TLS `1.2`, `1.3` or `1.2-1.3` (both; the default for classical profiles). ML-DSA-87 services are always TLS 1.3.
+## Default services
 
-## Install and run (from a checkout)
+A new configuration contains six enabled TCP ECHO services, one per profile.
+Their ports are 9000 plus the profile offset:
+
+| Profile | Port |
+|---|---:|
+| RSA-2048 | 9002 |
+| RSA-4096 | 9004 |
+| ECDSA-secp256r1 | 9012 |
+| ECDSA-secp384r1 | 9013 |
+| EdDSA-Ed25519 | 9031 |
+| ML-DSA-87 | 9087 |
+
+Existing configurations are not overwritten or expanded. One trusted client CA
+per profile, named `TestClientCA-<profile>`, is created at startup when missing.
+
+## Install and run
 
 ```powershell
 python -m venv .venv
@@ -54,15 +75,47 @@ mtls-demo-helper --version
 mtls-demo-helper run   # creates mtls-demo-helper.yaml; prints the admin password once
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing, and
-[examples/mtls-demo-helper.example.yaml](examples/mtls-demo-helper.example.yaml) for the
-draft configuration format.
+Startup reports certificate preparation and the progress of each enabled
+service. Services start concurrently, with up to 16 startups at a time; each
+profile's identity is prepared once. First-run key generation can take time.
+Add `-D` or `--debug` before or after `run` to include service startup timings,
+for example `mtls-demo-helper run -D`.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing,
+[examples/mtls-demo-helper.example.yaml](examples/mtls-demo-helper.example.yaml)
+for the configuration format, and
+[docs/openssl-scenario.md](docs/openssl-scenario.md) for an mTLS walkthrough.
+
+The generated console password is also available as `console.password` in
+YAML. For a configuration containing `console.password_hash`, stop the
+platform, replace that field with `password: "your-new-demo-password"`, then
+restart. The previous password cannot be recovered from its hash.
+
+## Certificate issuance API
+
+Generate an API key on the console's **API keys** page, then reveal and copy its
+secret. The page assigns an identifier and supports editing its description and
+revocation. API keys are stored in plaintext in YAML so they can be displayed
+again: restrict access to the file and its backups. Remove obsolete hash-only
+API key entries and create replacement keys in the console. Edit the
+configuration only while the platform is stopped; external changes require a
+restart.
+
+Requests use `POST /api/v1/certificates` over HTTPS with an
+`Authorization: Bearer <key>` header and `Content-Type: application/json`.
+Supply either `{"ca": "CA-name", "csr": "<PEM CSR>"}` or
+`{"ca": "CA-name", "public_key": "<PEM public key>", "common_name": "device"}`.
+The response contains the PEM certificate in the `certificate` JSON property.
+Verify the console server's CA; the HTTP CA download is unauthenticated.
+Submitting a public key does not prove possession of its private key.
 
 ## Security
 
-The console and the CA download are demonstration tools. The console binds to
-`127.0.0.1` by default; expose it to a network only deliberately. Private keys
-of the CAs stay on the host and are never served by the console.
+The console and CA download are demonstration tools. The console binds to
+`127.0.0.1` by default; expose it to a network only deliberately. Private CA
+keys stay on the host and are never served by the console. The YAML and its
+backups contain the console password and API keys in plaintext. Restrict access
+to them and do not use production credentials.
 
 ## License
 

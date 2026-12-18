@@ -14,3 +14,4 @@ dist/
 /mtls-demo-helper.yaml
 *.key
 *.log
+mtls-demo-helper.yaml.lock

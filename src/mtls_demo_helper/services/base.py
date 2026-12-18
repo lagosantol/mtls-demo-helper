@@ -46,7 +46,12 @@ class Service:
 
     type_name = ""
 
+    @classmethod
+    def validate_options(cls, options: dict[str, Any]) -> None:
+        """Validate service-specific configuration before starting a worker."""
+
     def __init__(self, name: str, options: dict[str, Any], emit: Emit) -> None:
+        self.validate_options(options)
         self.name = name
         self.options = options
         self.emit = emit

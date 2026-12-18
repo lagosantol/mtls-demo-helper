@@ -16,7 +16,7 @@ from dataclasses import asdict
 from typing import Any
 
 from mtls_demo_helper.config.settings import ServiceSpec
-from mtls_demo_helper.pki.store import PKIStore
+from mtls_demo_helper.pki.store import PKIStore, ServerIdentity
 from mtls_demo_helper.profiles import get_profile
 from mtls_demo_helper.services.processjob import ProcessTreeJob
 from mtls_demo_helper.services.server import ServerConfig
@@ -44,6 +44,7 @@ class ServiceRuntime:
         self.process: subprocess.Popen[str] | None = None
         self.job: ProcessTreeJob | None = None
         self.lock = threading.Lock()
+        self.write_lock = threading.Lock()
         self.changed = threading.Condition(self.lock)
 
     def apply(self, record: dict[str, Any]) -> None:
@@ -123,14 +124,19 @@ class ServiceManager:
             if runtime is not None and runtime.status not in ("starting", "running"):
                 del self._runtimes[name]
 
-    def start(self, spec: ServiceSpec, *, timeout: float = START_TIMEOUT) -> ServiceRuntime:
+    def start(
+        self, spec: ServiceSpec, *, timeout: float = START_TIMEOUT, identity: ServerIdentity | None = None
+    ) -> ServiceRuntime:
         """Start an instance and wait until it listens or fails."""
         with self._lock:
             existing = self._runtimes.get(spec.name)
             if existing is not None and existing.status in ("starting", "running"):
                 raise RuntimeError(f"Service {spec.name!r} is already running")
         profile = get_profile(spec.profile)
-        identity = self.store.ensure_server_identity(profile, self.server_names)
+        if identity is None:
+            identity = self.store.ensure_server_identity(profile, self.server_names)
+        elif identity.profile != profile:
+            raise ValueError(f"Server identity does not match profile {profile.id}")
         config = ServerConfig(
             name=spec.name, type=spec.type, bind=spec.bind, port=spec.port, profile=profile.id,
             tls_version=spec.tls_version, certificate=str(identity.certificate), key=str(identity.key),
@@ -197,11 +203,12 @@ class ServiceManager:
         process = runtime.process
         if process is None or process.poll() is not None or process.stdin is None:
             return False
-        try:
-            process.stdin.write(json.dumps(command) + "\n")
-            process.stdin.flush()
-        except (OSError, ValueError):
-            return False
+        with runtime.write_lock:
+            try:
+                process.stdin.write(json.dumps(command) + "\n")
+                process.stdin.flush()
+            except (OSError, ValueError):
+                return False
         return True
 
     def disconnect(self, name: str, client_id: int) -> None:

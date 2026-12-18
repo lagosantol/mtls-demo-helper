@@ -26,10 +26,15 @@ class Profile:
     algorithm: Algorithm
     parameter: str
     min_tls: str = "1.2"
+    max_tls: str = "1.3"
 
     @property
     def tls_versions(self) -> tuple[str, ...]:
-        return ("1.3",) if self.min_tls == "1.3" else ("1.2", "1.3")
+        if self.min_tls == "1.3":
+            return ("1.3",)
+        if self.max_tls == "1.2":
+            return ("1.2",)
+        return ("1.2", "1.3")
 
     @property
     def tls_modes(self) -> tuple[str, ...]:
@@ -63,7 +68,10 @@ PROFILES: dict[str, Profile] = {
     )
 }
 
-ALIASES = {"ed25519": "eddsa-ed25519", "ml-dsa": "ml-dsa-87", "mldsa87": "ml-dsa-87"}
+ALIASES = {
+    "ed25519": "eddsa-ed25519", "ml-dsa": "ml-dsa-87",
+    "mldsa87": "ml-dsa-87",
+}
 
 
 def get_profile(name: str | Profile) -> Profile:

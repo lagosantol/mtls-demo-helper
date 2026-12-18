@@ -1,28 +1,26 @@
 # Release notes
 
-## Unreleased
+## 0.2.0.dev0
 
 ### Added
 
-- Project skeleton for `mtls-demo-helper`: package layout, `mtls-demo-helper` command
-  placeholder, tests, CI and documentation.
-- Design of the platform in `docs/architecture.md`.
-- TLS mode `1.2-1.3` (accept both versions) is the default for classical profiles;
-  ML-DSA-87 stays TLS 1.3 only.
-- Defaults: six TCP ECHO services (ports 9001-9006, one per profile) in a new
-  configuration, and one trusted client CA per profile named and issued as
-  `CN=TestClientCA-<profile>`, created at start-up when missing.
-- Phase 2: HTTPS console (TLS 1.3, password login, CSRF-protected forms, session
-  cookie) with dashboard, server CA, client CA (create, issue from a CSR or a public
-  key + CN, trust/untrust) and service pages (create, start, stop, delete,
-  disconnect a client, connection events, instance log); educational HTTP CA
-  download `GET /ca/<profile>` on port 8880.
-- Phase 1: the six profiles (RSA-2048/4096, ECDSA secp256r1/secp384r1,
-  EdDSA-Ed25519, ML-DSA-87), PKI store, YAML configuration with a generated admin
-  password, one worker process per service with the right OpenSSL policy, TCP ECHO
-  over mTLS (TLS 1.2/1.3), client disconnection, service stop, and `init`/`run`.
+- Responsive administration console with dashboard summaries, recent events,
+  form feedback, copy controls and action confirmations.
+- Client certificate issuance API protected by console-managed bearer API keys.
+- Persistent searchable client-certificate issuance history.
+- OpenSSL walkthrough for the supported TCP ECHO profiles, with PowerShell
+  and POSIX shell commands.
+- Six enabled TCP ECHO services in a new configuration, and one trusted client
+  CA per profile created at startup when missing.
+- Startup progress and concurrent service startup, reusing one server identity
+  per profile.
 
 ### Notes
 
-- This is a rewrite of `mqtts_demo_helper` and is **not compatible** with it.
-  The other services (TCP IN, TCP OUT, HTTP, MQTT) come in later phases.
+- The console password and API keys are stored in plaintext in YAML for
+  demonstration. Replace unrecoverable legacy password hashes with a new
+  plaintext password; remove hash-only API key records and create new keys.
+- Existing configurations retain their service definitions and ports. New
+  configurations create six TCP ECHO instances, one per supported profile.
+- ML-DSA-87 key support requires `cryptography` 47.0 or newer; TLS requires
+  Python linked with OpenSSL 3.5 or newer.

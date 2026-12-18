@@ -16,13 +16,20 @@ from mtls_demo_helper.profiles import Algorithm, Profile
 LOGGER = logging.getLogger(__name__)
 
 PrivateKey = Union[
-    rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey, ed25519.Ed25519PrivateKey, mldsa.MLDSA87PrivateKey
+    rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey, ed25519.Ed25519PrivateKey,
+    mldsa.MLDSA87PrivateKey,
 ]
 PublicKey = Union[
-    rsa.RSAPublicKey, ec.EllipticCurvePublicKey, ed25519.Ed25519PublicKey, mldsa.MLDSA87PublicKey
+    rsa.RSAPublicKey, ec.EllipticCurvePublicKey, ed25519.Ed25519PublicKey,
+    mldsa.MLDSA87PublicKey,
 ]
 
-_CURVES = {"secp256r1": ec.SECP256R1, "secp384r1": ec.SECP384R1}
+_MLDSA_KEY_TYPES = (mldsa.MLDSA87PrivateKey, mldsa.MLDSA87PublicKey)
+
+_CURVES = {
+    "secp256r1": ec.SECP256R1,
+    "secp384r1": ec.SECP384R1,
+}
 
 
 def generate_key(profile: Profile) -> PrivateKey:
@@ -51,7 +58,7 @@ def key_matches_profile(key: PrivateKey | PublicKey, profile: Profile) -> bool:
         case Algorithm.EDDSA:
             return isinstance(key, (ed25519.Ed25519PrivateKey, ed25519.Ed25519PublicKey))
         case Algorithm.MLDSA:
-            return isinstance(key, (mldsa.MLDSA87PrivateKey, mldsa.MLDSA87PublicKey))
+            return isinstance(key, _MLDSA_KEY_TYPES)
     return False
 
 
@@ -88,7 +95,10 @@ def load_private_key(path: Path) -> PrivateKey:
     key = serialization.load_pem_private_key(path.read_bytes(), password=None)
     if not isinstance(
         key,
-        (rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey, ed25519.Ed25519PrivateKey, mldsa.MLDSA87PrivateKey),
+        (
+            rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey, ed25519.Ed25519PrivateKey,
+            mldsa.MLDSA87PrivateKey,
+        ),
     ):
         raise ValueError(f"Unsupported private key type in {path}")
     return key

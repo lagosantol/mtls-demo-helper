@@ -5,7 +5,10 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 import re
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -22,10 +25,11 @@ from mtls_demo_helper.pki.authority import (
 from mtls_demo_helper.pki.keys import generate_key, load_private_key, public_key_der, write_private_key
 from mtls_demo_helper.profiles import PROFILES, Profile, get_profile
 
+LOGGER = logging.getLogger(__name__)
+
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 MAX_PEM_BYTES = 1024 * 1024
 RENEW_BEFORE = timedelta(days=30)
-
 
 def validate_name(name: str) -> str:
     """Names become file names, so only a conservative character set is accepted."""
@@ -44,6 +48,23 @@ class ServerIdentity:
     key: Path
 
 
+@dataclass(frozen=True)
+class CertificateIssuance:
+    id: int
+    issued_at: datetime
+    ca_name: str
+    subject: str
+    serial: int
+
+
+@dataclass(frozen=True)
+class CertificateIssuancePage:
+    entries: list[CertificateIssuance]
+    page: int
+    pages: int
+    total: int
+
+
 def client_ca_common_name(profile: Profile | str) -> str:
     return f"TestClientCA-{get_profile(profile).id}"
 
@@ -53,6 +74,67 @@ class PKIStore:
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
+
+    def _issuance_database(self) -> sqlite3.Connection:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self.data_dir / "client-certificates.sqlite3")
+        try:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS issuances ("
+                "id INTEGER PRIMARY KEY, issued_at TEXT NOT NULL, ca_name TEXT NOT NULL, "
+                "subject TEXT NOT NULL, serial TEXT NOT NULL, certificate BLOB NOT NULL)"
+            )
+        except sqlite3.Error:
+            connection.close()
+            raise
+        return connection
+
+    def issuance_history(self) -> list[CertificateIssuance]:
+        """Return all recorded client certificate issuances, newest first."""
+        with closing(self._issuance_database()) as connection:
+            rows = connection.execute(
+                "SELECT id, issued_at, ca_name, subject, serial FROM issuances "
+                "ORDER BY issued_at DESC, id DESC"
+            ).fetchall()
+        return [
+            CertificateIssuance(row[0], datetime.fromisoformat(row[1]), row[2], row[3], int(row[4], 16))
+            for row in rows
+        ]
+
+    def search_issuance_history(self, query: str, page: int, page_size: int) -> CertificateIssuancePage:
+        """Search issuance metadata and return a date-sorted page from one database snapshot."""
+        if page < 1 or page_size < 1:
+            raise ValueError("Page and page size must be positive")
+        where = (
+            "WHERE instr(casefold(ca_name), ?) > 0 OR instr(casefold(subject), ?) > 0 "
+            "OR instr(casefold(serial), ?) > 0 OR instr(casefold(issued_at), ?) > 0"
+        )
+        term = query.casefold()
+        params = (term, term, term, term)
+        with closing(self._issuance_database()) as connection:
+            connection.create_function("casefold", 1, str.casefold, deterministic=True)
+            connection.execute("BEGIN")
+            total = connection.execute(f"SELECT COUNT(*) FROM issuances {where}", params).fetchone()[0]
+            pages = max(1, (total + page_size - 1) // page_size)
+            page = min(page, pages)
+            rows = connection.execute(
+                f"SELECT id, issued_at, ca_name, subject, serial FROM issuances {where} "
+                "ORDER BY issued_at DESC, id DESC LIMIT ? OFFSET ?",
+                (*params, page_size, (page - 1) * page_size),
+            ).fetchall()
+        entries = [
+            CertificateIssuance(row[0], datetime.fromisoformat(row[1]), row[2], row[3], int(row[4], 16))
+            for row in rows
+        ]
+        return CertificateIssuancePage(entries, page, pages, total)
+
+    def issued_client_certificate(self, issuance_id: int) -> bytes:
+        """Return the certificate recorded for an issuance."""
+        with closing(self._issuance_database()) as connection:
+            row = connection.execute("SELECT certificate FROM issuances WHERE id = ?", (issuance_id,)).fetchone()
+        if row is None:
+            raise KeyError(issuance_id)
+        return row[0]
 
     @property
     def trusted_dir(self) -> Path:
@@ -148,6 +230,7 @@ class PKIStore:
         for profile in PROFILES.values():
             name = client_ca_common_name(profile)
             if not (self._client_dir(name) / "ca.crt").exists():
+                LOGGER.info("Creating client CA: %s", profile.id)
                 self.create_client_ca(name, profile)
                 created.append(name)
         return created
@@ -181,7 +264,24 @@ class PKIStore:
             certificate = authority.issue_client_certificate(
                 public_key=load_public_key(public_key_pem or b""), common_name=common_name
             )
-        return certificate_pem(certificate)
+        pem = certificate_pem(certificate)
+        issued_at = datetime.now(timezone.utc)
+        subject = certificate.subject.rfc4514_string()
+        serial = certificate.serial_number
+        try:
+            with closing(self._issuance_database()) as connection, connection:
+                connection.execute(
+                    "INSERT INTO issuances (issued_at, ca_name, subject, serial, certificate) VALUES (?, ?, ?, ?, ?)",
+                    (issued_at.isoformat(timespec="microseconds"), ca_name, subject, f"{serial:x}", pem),
+                )
+        except (sqlite3.Error, OSError):
+            LOGGER.exception("Failed to persist client certificate issuance")
+            raise
+        LOGGER.info(
+            "Issued client certificate: CA=%r subject=%r serial=%x",
+            ca_name, subject, serial,
+        )
+        return pem
 
     # Trusted client CAs: one global list, shared by every mTLS service
 

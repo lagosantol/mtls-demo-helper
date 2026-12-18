@@ -5,14 +5,21 @@
 from __future__ import annotations
 
 import os
+import hashlib
+import re
+import secrets
 import socket
+import time
+import unicodedata
+from copy import deepcopy
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from mtls_demo_helper.config.passwords import generate_password, hash_password
+from mtls_demo_helper.config.passwords import generate_password
 from mtls_demo_helper.pki.store import validate_name
 from mtls_demo_helper.profiles import get_profile
 from mtls_demo_helper.services.registry import REGISTRY
@@ -26,6 +33,15 @@ HEADER = (
 
 class ConfigError(ValueError):
     """The configuration file is invalid."""
+
+
+def validate_api_key_metadata(name: str, description: str) -> None:
+    for label, value, limit in (("name", name, 128), ("description", description, 512)):
+        if (
+            not isinstance(value, str) or len(value) > limit
+            or any(unicodedata.category(char).startswith("C") for char in value)
+        ):
+            raise ConfigError(f"API key {label} must be at most {limit} printable characters")
 
 
 def _port(value: Any, what: str, *, allow_zero: bool = False) -> int:
@@ -46,7 +62,7 @@ class ConsoleSettings:
     bind: str = "127.0.0.1"
     port: int = 8443
     username: str = "admin"
-    password_hash: str = ""
+    password: str = field(default="", repr=False)
     profile: str = "ecdsa-secp256r1"
 
 
@@ -76,6 +92,11 @@ class ServiceSpec:
 
     def __post_init__(self) -> None:
         validate_name(self.name)
+        if self.type in {"tcp-in", "tcp-out"}:
+            raise ConfigError(
+                f"Service {self.name!r}: {self.type} was removed; remove it from the configuration "
+                "or replace it with tcp-echo"
+            )
         if self.type not in SERVICE_TYPES:
             raise ConfigError(f"Service {self.name!r}: unknown type {self.type!r} (known: {', '.join(SERVICE_TYPES)})")
         _port(self.port, f"Service {self.name!r} port")
@@ -87,6 +108,10 @@ class ServiceSpec:
             raise ConfigError(f"Service {self.name!r}: {exc}") from exc
         if not isinstance(self.options, dict):
             raise ConfigError(f"Service {self.name!r}: options must be a mapping")
+        try:
+            REGISTRY[self.type].validate_options(self.options)
+        except ValueError as exc:
+            raise ConfigError(f"Service {self.name!r}: {exc}") from exc
 
     def to_dict(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -106,14 +131,23 @@ def default_server_names() -> list[str]:
     return names
 
 
+def default_service_name(service_type: str, profile: str) -> str:
+    prefix = {"tcp-echo": "echo"}[service_type]
+    return f"{prefix}-{get_profile(profile).id}"
+
+
 def default_services() -> list[ServiceSpec]:
+    offsets = (
+        ("rsa-2048", 2), ("rsa-4096", 4),
+        ("ecdsa-secp256r1", 12), ("ecdsa-secp384r1", 13),
+        ("eddsa-ed25519", 31), ("ml-dsa-87", 87),
+    )
     return [
-        ServiceSpec(name="echo-rsa-2048", type="tcp-echo", port=9001, profile="rsa-2048"),
-        ServiceSpec(name="echo-ecdsa-secp256r1", type="tcp-echo", port=9002, profile="ecdsa-secp256r1"),
-        ServiceSpec(name="echo-ml-dsa-87", type="tcp-echo", port=9003, profile="ml-dsa-87"),
-        ServiceSpec(name="echo-rsa-4096", type="tcp-echo", port=9004, profile="rsa-4096"),
-        ServiceSpec(name="echo-ecdsa-secp384r1", type="tcp-echo", port=9005, profile="ecdsa-secp384r1"),
-        ServiceSpec(name="echo-eddsa-ed25519", type="tcp-echo", port=9006, profile="eddsa-ed25519"),
+        ServiceSpec(
+            name=default_service_name("tcp-echo", profile),
+            type="tcp-echo", port=9000 + offset, profile=profile,
+        )
+        for profile, offset in offsets
     ]
 
 
@@ -124,8 +158,38 @@ class Settings:
     console: ConsoleSettings = field(default_factory=ConsoleSettings)
     ca_download: CADownloadSettings = field(default_factory=CADownloadSettings)
     services: list[ServiceSpec] = field(default_factory=list)
+    api_keys: list[dict[str, str]] = field(default_factory=list, repr=False)
+    _extra: dict[str, Any] = field(default_factory=dict, repr=False)
+    _file_digest: bytes | None = field(default=None, repr=False)
 
     def validate(self) -> None:
+        if not isinstance(self.console.password, str):
+            raise ConfigError("console password must be a string")
+        identifiers: set[str] = set()
+        secrets_seen: set[str] = set()
+        for key in self.api_keys:
+            if isinstance(key, dict) and "secret" not in key:
+                raise ConfigError("API key entry lacks its plaintext secret; remove it and create a new key")
+            if (
+                not isinstance(key, dict) or not {"id", "secret", "created"} <= set(key)
+                or not set(key) <= {"id", "digest", "created", "name", "description", "secret"}
+                or not isinstance(key["id"], str) or not re.fullmatch(r"[0-9a-f]{32}", key["id"])
+                or not isinstance(key["created"], str) or not key["created"]
+                or len(key["created"]) > 64
+                or not isinstance(key["secret"], str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", key["secret"])
+                or key["id"] in identifiers or key["secret"] in secrets_seen
+            ):
+                raise ConfigError("Invalid or duplicate API key entry")
+            if "digest" in key:
+                if (
+                    not isinstance(key["digest"], str)
+                    or not re.fullmatch(r"[0-9a-f]{64}", key["digest"])
+                    or hashlib.sha256(key["secret"].encode("ascii")).hexdigest() != key["digest"]
+                ):
+                    raise ConfigError("Invalid API key secret or digest mismatch")
+            validate_api_key_metadata(key.get("name", ""), key.get("description", ""))
+            identifiers.add(key["id"])
+            secrets_seen.add(key["secret"])
         if not self.server_names or not all(isinstance(n, str) and n for n in self.server_names):
             raise ConfigError("server_names must be a non-empty list of names or IP addresses")
         names: set[str] = set()
@@ -142,17 +206,22 @@ class Settings:
             used[spec.port] = spec.name
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data = deepcopy(self._extra)
+        console_extra = data.get("console", {}).copy()
+        console_extra.pop("password_hash", None)
+        data.update({
             "data_dir": self.data_dir.as_posix(),
             "server_names": list(self.server_names),
-            "console": {
+            "console": {**console_extra,
                 "bind": self.console.bind, "port": self.console.port,
-                "username": self.console.username, "password_hash": self.console.password_hash,
+                "username": self.console.username, "password": self.console.password,
                 "profile": self.console.profile,
             },
-            "ca_download": {"bind": self.ca_download.bind, "port": self.ca_download.port},
+            "ca_download": {**data.get("ca_download", {}), "bind": self.ca_download.bind, "port": self.ca_download.port},
             "services": [spec.to_dict() for spec in self.services],
-        }
+            "api_keys": deepcopy(self.api_keys),
+        })
+        return data
 
     @classmethod
     def from_dict(cls, data: Any) -> "Settings":
@@ -162,10 +231,18 @@ class Settings:
             raise ConfigError("The configuration must be a mapping")
         defaults = cls()
         console = _section(data, "console")
+        if "password_hash" in console and not console.get("password"):
+            raise ConfigError(
+                "console.password_hash cannot be recovered; stop the platform, replace it with "
+                "console.password containing a new plaintext password, then restart"
+            )
         download = _section(data, "ca_download")
         services = data.get("services") or []
         if not isinstance(services, list):
             raise ConfigError("'services' must be a list")
+        api_keys = data.get("api_keys", [])
+        if not isinstance(api_keys, list):
+            raise ConfigError("'api_keys' must be a list")
         try:
             specs = [ServiceSpec(**item) for item in services]
         except TypeError as exc:
@@ -177,7 +254,7 @@ class Settings:
                 bind=str(console.get("bind", "127.0.0.1")),
                 port=_port(console.get("port", 8443), "console port"),
                 username=str(console.get("username", "admin")),
-                password_hash=str(console.get("password_hash", "")),
+                password=console.get("password", ""),
                 profile=_console_profile(console.get("profile", "ecdsa-secp256r1")),
             ),
             ca_download=CADownloadSettings(
@@ -185,6 +262,8 @@ class Settings:
                 port=_port(download.get("port", 8880), "ca_download port"),
             ),
             services=specs,
+            api_keys=deepcopy(api_keys),
+            _extra=deepcopy(data),
         )
         settings.validate()
         return settings
@@ -193,31 +272,79 @@ class Settings:
 def load_settings(path: Path) -> Settings:
     """Load settings; a relative ``data_dir`` is resolved against the file's directory."""
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+        data = yaml.safe_load(raw.decode("utf-8"))
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path}: invalid YAML: {exc}") from exc
     settings = Settings.from_dict(data)
+    settings._file_digest = hashlib.sha256(raw).digest()
     if not settings.data_dir.is_absolute():
         settings.data_dir = (path.resolve().parent / settings.data_dir)
     return settings
 
 
+@contextmanager
+def _config_lock(path: Path):
+    lock_path = path.with_name(path.name + ".lock")
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
 def save_settings(path: Path, settings: Settings) -> None:
     """Write settings atomically, so an interrupted write cannot corrupt the file."""
+    with _config_lock(path):
+        _save_settings_locked(path, settings)
+
+
+def _save_settings_locked(path: Path, settings: Settings) -> None:
     settings.validate()
+    current = hashlib.sha256(path.read_bytes()).digest() if path.exists() else None
+    if current != settings._file_digest:
+        raise ConfigError("Configuration changed externally; reload before saving")
     data = settings.to_dict()
     resolved = path.resolve().parent
     try:
         data["data_dir"] = settings.data_dir.relative_to(resolved).as_posix()
     except ValueError:
         data["data_dir"] = settings.data_dir.as_posix()
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(HEADER + yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    temporary = path.with_name(path.name + "." + secrets.token_hex(16) + ".tmp")
     try:
-        temporary.chmod(0o600)
-    except OSError:
-        pass
-    os.replace(temporary, path)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        content = (HEADER + yaml.safe_dump(data, sort_keys=False)).encode("utf-8")
+        with os.fdopen(fd, "wb") as output:
+            output.write(content)
+            output.flush()
+            os.fsync(output.fileno())
+        for attempt in range(10):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 9:
+                    raise
+                time.sleep(0.05)
+        settings._file_digest = hashlib.sha256(content).digest()
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def load_or_create_settings(path: Path) -> tuple[Settings, str | None]:
@@ -227,9 +354,9 @@ def load_or_create_settings(path: Path) -> tuple[Settings, str | None]:
     """
     if path.exists():
         settings = load_settings(path)
-        if not settings.console.password_hash:
+        if not settings.console.password:
             password = generate_password()
-            settings.console.password_hash = hash_password(password)
+            settings.console.password = password
             save_settings(path, settings)
             return settings, password
         return settings, None
@@ -237,6 +364,6 @@ def load_or_create_settings(path: Path) -> tuple[Settings, str | None]:
     settings.services = default_services()
     settings.data_dir = path.resolve().parent / settings.data_dir
     password = generate_password()
-    settings.console.password_hash = hash_password(password)
+    settings.console.password = password
     save_settings(path, settings)
     return settings, password
