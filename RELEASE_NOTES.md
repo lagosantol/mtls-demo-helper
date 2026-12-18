@@ -1,5 +1,10 @@
 # Release notes
 
+## 0.5.0.dev0
+
+- Add an HTTP request-display service over mTLS, with one default instance
+  per profile on ports 9100 plus the profile offset.
+
 ## 0.4.0.dev0
 
 - Add ECDSA secp521r1 and secp256k1, and ML-DSA-44 and ML-DSA-65 profiles.

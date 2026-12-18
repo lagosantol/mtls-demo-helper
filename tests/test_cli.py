@@ -15,7 +15,7 @@ from mtls_demo_helper.config.settings import ConfigError, load_settings, save_se
 
 
 def test_version():
-    assert __version__ == "0.4.0.dev0"
+    assert __version__ == "0.5.0.dev0"
 
 
 def test_parser_accepts_config_path_and_command(tmp_path):
@@ -35,8 +35,8 @@ def test_parser_defaults_to_info_logging():
     assert build_parser().parse_args(["run"]).debug is False
 
 
-@pytest.mark.parametrize("service_type", ["http", "mqtt"])
-def test_only_tcp_echo_service_type_is_available(service_type):
+@pytest.mark.parametrize("service_type", ["mqtt"])
+def test_unsupported_service_type_is_rejected(service_type):
     from mtls_demo_helper.config.settings import ServiceSpec
 
     with pytest.raises(ConfigError, match="unknown type"):
@@ -238,13 +238,14 @@ def test_init_creates_a_trusted_client_ca_per_profile_and_default_services(tmp_p
         ("ml-dsa-44", 44), ("ml-dsa-65", 65), ("ml-dsa-87", 87),
     ]
     expected_services = [
-        (f"echo-{profile}", "tcp-echo", 9000 + offset, profile, {})
+        (f"{prefix}-{profile}", kind, base + offset, profile, {})
+        for prefix, kind, base in (("echo", "tcp-echo", 9000), ("http", "http", 9100))
         for profile, offset in offsets
     ]
     assert [
         (s.name, s.type, s.port, s.profile, s.options) for s in platform.settings.services
     ] == expected_services
-    assert len({s.port for s in platform.settings.services}) == 11
+    assert len({s.port for s in platform.settings.services}) == 22
     assert all(s.enabled for s in platform.settings.services)
     assert next(s for s in platform.settings.services if s.profile == "ml-dsa-87").tls_version == "1.3"
 

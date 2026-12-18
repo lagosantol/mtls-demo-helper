@@ -5,6 +5,9 @@
 from __future__ import annotations
 
 from mtls_demo_helper.services.base import Service
+from mtls_demo_helper.services.http import HttpService
 from mtls_demo_helper.services.tcp_echo import TcpEchoService
 
-REGISTRY: dict[str, type[Service]] = {TcpEchoService.type_name: TcpEchoService}
+REGISTRY: dict[str, type[Service]] = {
+    cls.type_name: cls for cls in (TcpEchoService, HttpService)
+}

@@ -454,7 +454,7 @@ def test_service_form_displays_editable_default_name(platform):
     assert "ML-DSA-87 requires 1.3" in page
     assert '<option data-name-prefix="echo">tcp-echo</option>' in page
     assert "mqtt" not in page.lower()
-    assert "<option data-name-prefix=\"http\">" not in page
+    assert '<option data-name-prefix="http">http</option>' in page
 
 
 def test_service_form_updates_suggestions_without_overwriting_edits(platform, tmp_path):

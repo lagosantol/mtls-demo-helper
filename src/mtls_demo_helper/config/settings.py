@@ -132,7 +132,7 @@ def default_server_names() -> list[str]:
 
 
 def default_service_name(service_type: str, profile: str) -> str:
-    prefix = {"tcp-echo": "echo"}[service_type]
+    prefix = {"tcp-echo": "echo", "http": "http"}[service_type]
     return f"{prefix}-{get_profile(profile).id}"
 
 
@@ -145,9 +145,10 @@ def default_services() -> list[ServiceSpec]:
     )
     return [
         ServiceSpec(
-            name=default_service_name("tcp-echo", profile),
-            type="tcp-echo", port=9000 + offset, profile=profile,
+            name=default_service_name(kind, profile),
+            type=kind, port=base + offset, profile=profile,
         )
+        for kind, base in (("tcp-echo", 9000), ("http", 9100))
         for profile, offset in offsets
     ]
 

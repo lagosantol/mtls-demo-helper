@@ -1,10 +1,10 @@
 # mTLS Demo Helper
 
 An offline mutual-TLS demonstration platform. It runs configurable certificate
-authorities and TCP ECHO services on separate ports, managed from an HTTPS
+authorities and TCP ECHO and HTTP services on separate ports, managed from an HTTPS
 console. It needs no cloud account.
 
-> **Version: 0.4.0.dev0.** Supported interfaces are the TCP ECHO service over
+> **Version: 0.5.0.dev0.** Supported interfaces are TCP ECHO and HTTP services over
 > mTLS, the HTTPS administration console, and the educational server-CA
 > download. See [RELEASE_NOTES.md](RELEASE_NOTES.md) and
 > [docs/architecture.md](docs/architecture.md).
@@ -26,6 +26,8 @@ console. It needs no cloud account.
 - **TCP ECHO services**, each on its own port with a selected TLS profile.
   The console can start, stop and delete services, disconnect clients, and show
   connection events and logs.
+- **HTTP services** over mTLS display the request, with HTML escaping, and
+  support GET requests using HTTP/1.0 or HTTP/1.1.
 - **Responsive console** with dashboard summaries and recent events. Optional
   JavaScript enhances name suggestions, copy buttons, action confirmations and
   submission feedback. Forms remain usable without JavaScript; no external
@@ -51,8 +53,9 @@ newer for TLS.
 
 ## Default services
 
-A new configuration contains eleven enabled TCP ECHO services, one per profile.
-Their ports are 9000 plus the profile offset:
+A new configuration contains eleven enabled TCP ECHO and eleven HTTP services,
+one of each per profile. TCP ECHO ports are 9000 plus the profile offset;
+HTTP ports use 9100 plus the same offset.
 
 | Profile | Port |
 |---|---:|
