@@ -1,6 +1,6 @@
 # Release notes
 
-## 0.6.0.dev0
+## 0.6.0
 
 ### Added
 

@@ -502,7 +502,8 @@ document.body.textContent = JSON.stringify(values);
     page_path.write_text(page.replace("</body>", check + "</body>"), encoding="utf-8")
     env = dict(os.environ, TEMP=str(tmp_path), TMP=str(tmp_path), TMPDIR=str(tmp_path))
     result = subprocess.run(
-        [browser_binary, "--headless", "--disable-gpu", "--disable-background-networking", "--no-first-run",
+        [browser_binary, "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu",
+         "--disable-background-networking", "--no-first-run",
          f"--user-data-dir={tmp_path / 'browser-profile'}", "--dump-dom", page_path.as_uri()],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=env, check=True,
     )
