@@ -4,7 +4,7 @@ An offline demonstration platform for mutual TLS. It runs configurable
 certificate authorities and TLS/mTLS services on separate ports, and is
 managed from a web console. It needs no cloud account.
 
-> **Version: 0.8.0.** Implemented so far: the PKI, the YAML
+> **Version: 0.9.0.dev0.** Implemented so far: the PKI, the YAML
 > configuration, TCP ECHO, HTTP and MQTT services over mTLS, the HTTPS console
 > (`https://127.0.0.1:8443/`, login `admin`, password printed once at first start)
 > and the CA download (`http://127.0.0.1:8880/ca/<profile>`). See

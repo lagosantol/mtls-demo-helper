@@ -15,7 +15,7 @@ from mtls_demo_helper.config.settings import ConfigError, load_settings, save_se
 
 
 def test_version():
-    assert __version__ == "0.8.0"
+    assert __version__ == "0.9.0.dev0"
 
 
 def test_parser_accepts_config_path_and_command(tmp_path):
