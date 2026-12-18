@@ -4,7 +4,7 @@ An offline mutual-TLS demonstration platform. It runs configurable certificate
 authorities and TCP ECHO services on separate ports, managed from an HTTPS
 console. It needs no cloud account.
 
-> **Version: 0.3.0.dev0.** Supported interfaces are the TCP ECHO service over
+> **Version: 0.4.0.dev0.** Supported interfaces are the TCP ECHO service over
 > mTLS, the HTTPS administration console, and the educational server-CA
 > download. See [RELEASE_NOTES.md](RELEASE_NOTES.md) and
 > [docs/architecture.md](docs/architecture.md).
@@ -38,19 +38,20 @@ console. It needs no cloud account.
 | Profile | TLS versions |
 |---|---|
 | RSA-2048, RSA-3072, RSA-4096 | 1.2, 1.3 |
-| ECDSA-secp256r1, ECDSA-secp384r1 | 1.2, 1.3 |
+| ECDSA-secp256r1, ECDSA-secp384r1, ECDSA-secp521r1 | 1.2, 1.3 |
+| ECDSA-secp256k1 | 1.2 only |
 | EdDSA-Ed25519 | 1.2, 1.3 (client support to be verified) |
-| ML-DSA-87 | 1.3 only (with ML-KEM-768) |
+| ML-DSA-44, ML-DSA-65, ML-DSA-87 | 1.3 only (with ML-KEM-768) |
 
 The signature algorithm of the certificate and the TLS key-exchange group are
 separate choices. A service accepts TLS `1.2`, `1.3`, or `1.2-1.3` where
-supported; both versions are the default for classical profiles. ML-DSA-87
+supported; both versions are the default where available. ML-DSA
 requires `cryptography` 47.0 or newer and Python linked with OpenSSL 3.5 or
 newer for TLS.
 
 ## Default services
 
-A new configuration contains seven enabled TCP ECHO services, one per profile.
+A new configuration contains eleven enabled TCP ECHO services, one per profile.
 Their ports are 9000 plus the profile offset:
 
 | Profile | Port |
@@ -60,7 +61,11 @@ Their ports are 9000 plus the profile offset:
 | RSA-4096 | 9004 |
 | ECDSA-secp256r1 | 9012 |
 | ECDSA-secp384r1 | 9013 |
+| ECDSA-secp521r1 | 9015 |
+| ECDSA-secp256k1 | 9022 |
 | EdDSA-Ed25519 | 9031 |
+| ML-DSA-44 | 9044 |
+| ML-DSA-65 | 9065 |
 | ML-DSA-87 | 9087 |
 
 Existing configurations are not overwritten or expanded. One trusted client CA

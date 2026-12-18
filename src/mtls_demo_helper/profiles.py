@@ -64,14 +64,18 @@ PROFILES: dict[str, Profile] = {
         Profile("rsa-4096", "RSA-4096", Algorithm.RSA, "4096"),
         Profile("ecdsa-secp256r1", "ECDSA-secp256r1", Algorithm.ECDSA, "secp256r1"),
         Profile("ecdsa-secp384r1", "ECDSA-secp384r1", Algorithm.ECDSA, "secp384r1"),
+        Profile("ecdsa-secp521r1", "ECDSA-secp521r1", Algorithm.ECDSA, "secp521r1"),
+        Profile("ecdsa-secp256k1", "ECDSA-secp256k1", Algorithm.ECDSA, "secp256k1", max_tls="1.2"),
         Profile("eddsa-ed25519", "EdDSA-Ed25519", Algorithm.EDDSA, "ed25519"),
+        Profile("ml-dsa-44", "ML-DSA-44", Algorithm.MLDSA, "44", min_tls="1.3"),
+        Profile("ml-dsa-65", "ML-DSA-65", Algorithm.MLDSA, "65", min_tls="1.3"),
         Profile("ml-dsa-87", "ML-DSA-87", Algorithm.MLDSA, "87", min_tls="1.3"),
     )
 }
 
 ALIASES = {
     "ed25519": "eddsa-ed25519", "ml-dsa": "ml-dsa-87",
-    "mldsa87": "ml-dsa-87",
+    "mldsa44": "ml-dsa-44", "mldsa65": "ml-dsa-65", "mldsa87": "ml-dsa-87",
 }
 
 

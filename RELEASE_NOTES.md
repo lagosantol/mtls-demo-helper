@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.4.0.dev0
+
+- Add ECDSA secp521r1 and secp256k1, and ML-DSA-44 and ML-DSA-65 profiles.
+- Add one default TCP ECHO service and trusted client CA for each profile.
+  secp256k1 is limited to TLS 1.2; ML-DSA requires TLS 1.3.
+
 ## 0.3.0.dev0
 
 - Add RSA-3072 as a certificate and TLS profile, with a default TCP ECHO

@@ -17,18 +17,29 @@ LOGGER = logging.getLogger(__name__)
 
 PrivateKey = Union[
     rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey, ed25519.Ed25519PrivateKey,
-    mldsa.MLDSA87PrivateKey,
+    mldsa.MLDSA44PrivateKey, mldsa.MLDSA65PrivateKey, mldsa.MLDSA87PrivateKey,
 ]
 PublicKey = Union[
     rsa.RSAPublicKey, ec.EllipticCurvePublicKey, ed25519.Ed25519PublicKey,
-    mldsa.MLDSA87PublicKey,
+    mldsa.MLDSA44PublicKey, mldsa.MLDSA65PublicKey, mldsa.MLDSA87PublicKey,
 ]
 
-_MLDSA_KEY_TYPES = (mldsa.MLDSA87PrivateKey, mldsa.MLDSA87PublicKey)
+_MLDSA_PRIVATE_KEYS = {
+    "44": mldsa.MLDSA44PrivateKey,
+    "65": mldsa.MLDSA65PrivateKey,
+    "87": mldsa.MLDSA87PrivateKey,
+}
+_MLDSA_KEY_TYPES = {
+    "44": (mldsa.MLDSA44PrivateKey, mldsa.MLDSA44PublicKey),
+    "65": (mldsa.MLDSA65PrivateKey, mldsa.MLDSA65PublicKey),
+    "87": (mldsa.MLDSA87PrivateKey, mldsa.MLDSA87PublicKey),
+}
 
 _CURVES = {
     "secp256r1": ec.SECP256R1,
     "secp384r1": ec.SECP384R1,
+    "secp521r1": ec.SECP521R1,
+    "secp256k1": ec.SECP256K1,
 }
 
 
@@ -41,7 +52,7 @@ def generate_key(profile: Profile) -> PrivateKey:
         case Algorithm.EDDSA:
             return ed25519.Ed25519PrivateKey.generate()
         case Algorithm.MLDSA:
-            return mldsa.MLDSA87PrivateKey.generate()
+            return _MLDSA_PRIVATE_KEYS[profile.parameter].generate()
     raise ValueError(f"Unsupported profile {profile.id}")
 
 
@@ -58,17 +69,21 @@ def key_matches_profile(key: PrivateKey | PublicKey, profile: Profile) -> bool:
         case Algorithm.EDDSA:
             return isinstance(key, (ed25519.Ed25519PrivateKey, ed25519.Ed25519PublicKey))
         case Algorithm.MLDSA:
-            return isinstance(key, _MLDSA_KEY_TYPES)
+            return isinstance(key, _MLDSA_KEY_TYPES[profile.parameter])
     return False
 
 
 def signature_hash(key: PrivateKey | PublicKey) -> hashes.HashAlgorithm | None:
     """Return the digest for X.509 signing; EdDSA and ML-DSA sign without one."""
     if isinstance(key, (ed25519.Ed25519PrivateKey, ed25519.Ed25519PublicKey,
+                        mldsa.MLDSA44PrivateKey, mldsa.MLDSA44PublicKey,
+                        mldsa.MLDSA65PrivateKey, mldsa.MLDSA65PublicKey,
                         mldsa.MLDSA87PrivateKey, mldsa.MLDSA87PublicKey)):
         return None
     if isinstance(key, (ec.EllipticCurvePrivateKey, ec.EllipticCurvePublicKey)) and key.curve.name == "secp384r1":
         return hashes.SHA384()
+    if isinstance(key, (ec.EllipticCurvePrivateKey, ec.EllipticCurvePublicKey)) and key.curve.name == "secp521r1":
+        return hashes.SHA512()
     return hashes.SHA256()
 
 
@@ -97,7 +112,7 @@ def load_private_key(path: Path) -> PrivateKey:
         key,
         (
             rsa.RSAPrivateKey, ec.EllipticCurvePrivateKey, ed25519.Ed25519PrivateKey,
-            mldsa.MLDSA87PrivateKey,
+            mldsa.MLDSA44PrivateKey, mldsa.MLDSA65PrivateKey, mldsa.MLDSA87PrivateKey,
         ),
     ):
         raise ValueError(f"Unsupported private key type in {path}")

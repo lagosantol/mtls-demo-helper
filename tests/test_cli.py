@@ -15,7 +15,7 @@ from mtls_demo_helper.config.settings import ConfigError, load_settings, save_se
 
 
 def test_version():
-    assert __version__ == "0.3.0.dev0"
+    assert __version__ == "0.4.0.dev0"
 
 
 def test_parser_accepts_config_path_and_command(tmp_path):
@@ -233,8 +233,9 @@ def test_init_creates_a_trusted_client_ca_per_profile_and_default_services(tmp_p
         assert platform.store.client_ca(name).common_name == name
     offsets = [
         ("rsa-2048", 2), ("rsa-3072", 3), ("rsa-4096", 4),
-        ("ecdsa-secp256r1", 12), ("ecdsa-secp384r1", 13),
-        ("eddsa-ed25519", 31), ("ml-dsa-87", 87),
+        ("ecdsa-secp256r1", 12), ("ecdsa-secp384r1", 13), ("ecdsa-secp521r1", 15),
+        ("ecdsa-secp256k1", 22), ("eddsa-ed25519", 31),
+        ("ml-dsa-44", 44), ("ml-dsa-65", 65), ("ml-dsa-87", 87),
     ]
     expected_services = [
         (f"echo-{profile}", "tcp-echo", 9000 + offset, profile, {})
@@ -243,7 +244,7 @@ def test_init_creates_a_trusted_client_ca_per_profile_and_default_services(tmp_p
     assert [
         (s.name, s.type, s.port, s.profile, s.options) for s in platform.settings.services
     ] == expected_services
-    assert len({s.port for s in platform.settings.services}) == 7
+    assert len({s.port for s in platform.settings.services}) == 11
     assert all(s.enabled for s in platform.settings.services)
     assert next(s for s in platform.settings.services if s.profile == "ml-dsa-87").tls_version == "1.3"
 
