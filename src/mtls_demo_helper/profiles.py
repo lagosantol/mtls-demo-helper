@@ -60,6 +60,7 @@ PROFILES: dict[str, Profile] = {
     profile.id: profile
     for profile in (
         Profile("rsa-2048", "RSA-2048", Algorithm.RSA, "2048"),
+        Profile("rsa-3072", "RSA-3072", Algorithm.RSA, "3072"),
         Profile("rsa-4096", "RSA-4096", Algorithm.RSA, "4096"),
         Profile("ecdsa-secp256r1", "ECDSA-secp256r1", Algorithm.ECDSA, "secp256r1"),
         Profile("ecdsa-secp384r1", "ECDSA-secp384r1", Algorithm.ECDSA, "secp384r1"),

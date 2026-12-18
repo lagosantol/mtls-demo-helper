@@ -30,13 +30,14 @@ def _csr(key, common_name):
 
 def test_profile_aliases_and_tls_versions():
     assert set(PROFILES) == {
-        "rsa-2048", "rsa-4096", "ecdsa-secp256r1", "ecdsa-secp384r1",
+        "rsa-2048", "rsa-3072", "rsa-4096", "ecdsa-secp256r1", "ecdsa-secp384r1",
         "eddsa-ed25519", "ml-dsa-87",
     }
     assert get_profile("ED25519").id == "eddsa-ed25519"
     assert get_profile("ML-DSA").tls_versions == ("1.3",)
     assert get_profile("mldsa87").id == "ml-dsa-87"
     assert get_profile("rsa-2048").tls_versions == ("1.2", "1.3")
+    assert get_profile("rsa-3072").tls_versions == ("1.2", "1.3")
     assert get_profile("rsa-4096").tls_versions == ("1.2", "1.3")
     assert get_profile("ecdsa-secp384r1").tls_versions == ("1.2", "1.3")
     assert get_profile("ml-dsa-87").tls_versions == ("1.3",)
@@ -44,7 +45,7 @@ def test_profile_aliases_and_tls_versions():
         get_profile("ml-dsa-87").validate_tls_version("1.2")
     with pytest.raises(ValueError, match="Unknown profile"):
         get_profile("dsa-1024")
-    for unsupported in ("rsa-3072", "ecdsa-secp521r1", "ecdsa-secp256k1", "ml-dsa-44", "ml-dsa-65"):
+    for unsupported in ("ecdsa-secp521r1", "ecdsa-secp256k1", "ml-dsa-44", "ml-dsa-65"):
         with pytest.raises(ValueError, match="Unknown profile"):
             get_profile(unsupported)
 

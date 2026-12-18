@@ -4,7 +4,7 @@ An offline mutual-TLS demonstration platform. It runs configurable certificate
 authorities and TCP ECHO services on separate ports, managed from an HTTPS
 console. It needs no cloud account.
 
-> **Version: 0.2.0.dev0.** Supported interfaces are the TCP ECHO service over
+> **Version: 0.3.0.dev0.** Supported interfaces are the TCP ECHO service over
 > mTLS, the HTTPS administration console, and the educational server-CA
 > download. See [RELEASE_NOTES.md](RELEASE_NOTES.md) and
 > [docs/architecture.md](docs/architecture.md).
@@ -37,7 +37,7 @@ console. It needs no cloud account.
 
 | Profile | TLS versions |
 |---|---|
-| RSA-2048, RSA-4096 | 1.2, 1.3 |
+| RSA-2048, RSA-3072, RSA-4096 | 1.2, 1.3 |
 | ECDSA-secp256r1, ECDSA-secp384r1 | 1.2, 1.3 |
 | EdDSA-Ed25519 | 1.2, 1.3 (client support to be verified) |
 | ML-DSA-87 | 1.3 only (with ML-KEM-768) |
@@ -50,12 +50,13 @@ newer for TLS.
 
 ## Default services
 
-A new configuration contains six enabled TCP ECHO services, one per profile.
+A new configuration contains seven enabled TCP ECHO services, one per profile.
 Their ports are 9000 plus the profile offset:
 
 | Profile | Port |
 |---|---:|
 | RSA-2048 | 9002 |
+| RSA-3072 | 9003 |
 | RSA-4096 | 9004 |
 | ECDSA-secp256r1 | 9012 |
 | ECDSA-secp384r1 | 9013 |

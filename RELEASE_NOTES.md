@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.3.0.dev0
+
+- Add RSA-3072 as a certificate and TLS profile, with a default TCP ECHO
+  service on port 9003 and a matching trusted client CA.
+- Existing configurations retain their service definitions and ports.
+
 ## 0.2.0.dev0
 
 ### Added

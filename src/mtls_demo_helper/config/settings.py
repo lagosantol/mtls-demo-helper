@@ -138,7 +138,7 @@ def default_service_name(service_type: str, profile: str) -> str:
 
 def default_services() -> list[ServiceSpec]:
     offsets = (
-        ("rsa-2048", 2), ("rsa-4096", 4),
+        ("rsa-2048", 2), ("rsa-3072", 3), ("rsa-4096", 4),
         ("ecdsa-secp256r1", 12), ("ecdsa-secp384r1", 13),
         ("eddsa-ed25519", 31), ("ml-dsa-87", 87),
     )
