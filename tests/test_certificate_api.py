@@ -19,7 +19,10 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from mtls_demo_helper.app import DemoPlatform
 from mtls_demo_helper.config.settings import ConfigError, ServiceSpec, Settings, load_settings
+from test_services import Device
 from test_web import Browser, free_port, platform
+
+TRUSTED_CA_PATH = "/api/v1/trusted-client-cas"
 
 
 def api(platform, token=None, body=None, method="POST", path="/api/v1/certificates", content_type="application/json"):
@@ -50,6 +53,85 @@ def key_material():
     return key, public.decode(), csr.decode()
 
 
+def test_api_registers_trusted_ca_for_new_connections(platform, tmp_path):
+    identifier, token = platform.api_keys.create()
+    platform.store.create_client_ca("external", "ecdsa-secp256r1", trust=False)
+    certificate = platform.store.client_ca("external").certificate.public_bytes(serialization.Encoding.PEM).decode()
+    port = free_port()
+    platform.add_service(ServiceSpec(
+        name="echo", type="tcp-echo", port=port, profile="ecdsa-secp256r1", tls_version="1.3"
+    ))
+    device = Device(platform, tmp_path, "external", "ecdsa-secp256r1", "api-client")
+    assert device.run(platform, port, "ecdsa-secp256r1", "1.3").get("reply") != "hello"
+    body = json.dumps({"name": "external-trusted", "certificate": certificate})
+    assert api(platform, None, body, path=TRUSTED_CA_PATH)[0] == 401
+    assert api(platform, "wrong", body, path=TRUSTED_CA_PATH)[0] == 401
+    assert not platform.store.trusted_certificates()
+    assert api(platform, token, body, path=TRUSTED_CA_PATH) == (201, {"name": "external-trusted"})
+    assert (platform.store.trusted_dir / "external-trusted.crt").read_text() == certificate
+    browser = Browser(platform)
+    browser.login(platform.test_password)
+    assert "external-trusted" in browser.request("GET", "/ca/client")[1]
+    assert device.run(platform, port, "ecdsa-secp256r1", "1.3")["ok"]
+    assert api(platform, token, body, path=TRUSTED_CA_PATH)[0] == 409
+    assert platform.api_keys.revoke(identifier)
+    assert api(platform, token, body, path=TRUSTED_CA_PATH)[0] == 401
+
+
+def test_api_trusted_ca_validation_and_conflicts(platform):
+    _, token = platform.api_keys.create()
+    authority = platform.store.create_client_ca("local", "ed25519", trust=False)
+    certificate = authority.certificate.public_bytes(serialization.Encoding.PEM).decode()
+    _, public, _ = key_material()
+    leaf = platform.store.issue_client_certificate(
+        "local", public_key_pem=public.encode(), common_name="device"
+    ).decode()
+    valid = {"name": "external", "certificate": certificate}
+    for body in (
+        "{", "[]", '{"name":"external","name":"other","certificate":"x"}',
+        json.dumps({"name": "external"}), json.dumps({**valid, "extra": True}),
+        json.dumps({**valid, "name": "../external"}), json.dumps({**valid, "name": ""}),
+        json.dumps({**valid, "certificate": 5}), json.dumps({**valid, "certificate": "invalid"}),
+        json.dumps({**valid, "certificate": certificate + certificate}),
+        json.dumps({**valid, "certificate": leaf}), json.dumps({**valid, "certificate": "\ud800"}),
+    ):
+        assert api(platform, token, body, path=TRUSTED_CA_PATH)[0] == 400
+    assert api(platform, token, json.dumps(valid), path=TRUSTED_CA_PATH, content_type="text/plain")[0] == 415
+    assert api(platform, token, method="GET", path=TRUSTED_CA_PATH)[0] == 405
+    browser = Browser(platform)
+    conn = http.client.HTTPSConnection("127.0.0.1", platform.settings.console.port, context=browser.context, timeout=30)
+    conn.putrequest("POST", TRUSTED_CA_PATH)
+    conn.putheader("Authorization", "Bearer " + token)
+    conn.putheader("Content-Type", "application/json")
+    conn.putheader("Content-Length", str(256 * 1024 + 1))
+    conn.endheaders()
+    response = conn.getresponse()
+    assert response.status == 413 and "error" in json.loads(response.read())
+    conn.close()
+    assert not platform.store.trusted_certificates()
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda _: api(platform, token, json.dumps(valid), path=TRUSTED_CA_PATH), range(4)))
+    assert sorted(status for status, _ in results) == [201, 409, 409, 409]
+    assert (platform.store.trusted_dir / "external.crt").read_text() == certificate
+
+
+def test_api_trusted_ca_storage_failure_is_reported(platform, monkeypatch, caplog):
+    _, token = platform.api_keys.create()
+    authority = platform.store.create_client_ca("local", "ed25519", trust=False)
+    certificate = authority.certificate.public_bytes(serialization.Encoding.PEM).decode()
+
+    def fail(*args):
+        raise OSError("storage unavailable")
+
+    monkeypatch.setattr(platform.store, "trust_certificate", fail)
+    status, result = api(platform, token, json.dumps({"name": "external", "certificate": certificate}),
+                         path=TRUSTED_CA_PATH)
+    assert status == 500 and result == {"error": "Internal error"}
+    assert "storage unavailable" in caplog.text
+    assert token not in caplog.text and certificate not in caplog.text
+
+
 def test_api_reports_failure_if_issuance_cannot_be_persisted(platform, monkeypatch, caplog):
     _, token = platform.api_keys.create()
     platform.store.create_client_ca("lab", "ed25519")
@@ -73,6 +155,7 @@ def test_api_issuance_and_console_key_lifecycle(platform, caplog):
     csrf = browser.csrf()
     assert browser.request("POST", "/api-keys/create", {})[0] == 403
     page = browser.request("GET", "/api-keys")[1]
+    assert "add trusted client CAs for all mTLS services" in page
     nonce = re.search(r'name="nonce" value="([^"]+)"', page).group(1)
     form = {"csrf": csrf, "nonce": nonce}
     status, page, _ = browser.request("POST", "/api-keys/create", form)

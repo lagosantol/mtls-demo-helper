@@ -351,7 +351,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
 
     def _api(self, method: str, path: str) -> None:
         try:
-            if path != "/api/v1/certificates":
+            if path not in ("/api/v1/certificates", "/api/v1/trusted-client-cas"):
                 raise HttpError(404, "Not found")
             if method != "POST":
                 raise HttpError(405, "Method not allowed")
@@ -361,22 +361,33 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             token = auth[0][7:]
             if not self.platform.api_keys.valid(token):
                 raise HttpError(401, "Invalid API key")
-            data, pem_key = self._api_request()
+            data, pem_key = self._api_request(path)
             with self.platform.api_keys.authorized(token) as authorized:
                 if not authorized:
                     raise HttpError(401, "Invalid API key")
                 try:
                     with self.platform.lock:
-                        certificate = self.platform.store.issue_client_certificate(
-                            data["ca"], csr_pem=data["csr"].encode("ascii") if pem_key == "csr" else None,
-                            public_key_pem=data["public_key"].encode("ascii") if pem_key == "public_key" else None,
-                            common_name=data.get("common_name"),
-                        )
+                        if path == "/api/v1/trusted-client-cas":
+                            self.platform.store.trust_certificate(data["name"], data["certificate"].encode("ascii"))
+                        else:
+                            certificate = self.platform.store.issue_client_certificate(
+                                data["ca"], csr_pem=data["csr"].encode("ascii") if pem_key == "csr" else None,
+                                public_key_pem=data["public_key"].encode("ascii") if pem_key == "public_key" else None,
+                                common_name=data.get("common_name"),
+                            )
+                except FileExistsError:
+                    raise HttpError(409, "A trusted CA with this name already exists") from None
                 except KeyError:
                     raise HttpError(404, "Unknown client CA") from None
                 except (ValueError, TypeError, UnicodeEncodeError, UnsupportedAlgorithm):
-                    raise HttpError(400, "Invalid certificate request") from None
-            self._json(200, {"certificate": certificate.decode("ascii")})
+                    message = "Invalid trusted CA certificate or name" if path == "/api/v1/trusted-client-cas" else (
+                        "Invalid certificate request"
+                    )
+                    raise HttpError(400, message) from None
+            if path == "/api/v1/trusted-client-cas":
+                self._json(201, {"name": data["name"]})
+            else:
+                self._json(200, {"certificate": certificate.decode("ascii")})
         except HttpError as exc:
             headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else (
                 {"Allow": "POST"} if exc.status == 405 else None
@@ -385,10 +396,10 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             return
         except Exception:
-            LOGGER.error("Certificate API internal error")
+            LOGGER.exception("Certificate API internal error")
             self._json(500, {"error": "Internal error"})
 
-    def _api_request(self) -> tuple[dict, str]:
+    def _api_request(self, path: str) -> tuple[dict, str | None]:
         if self.headers.get_all("Transfer-Encoding"):
             raise HttpError(400, "Transfer-Encoding is not supported")
         lengths = self.headers.get_all("Content-Length", [])
@@ -417,6 +428,12 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                               parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
         except (UnicodeDecodeError, ValueError, RecursionError):
             raise HttpError(400, "Invalid JSON") from None
+        if path == "/api/v1/trusted-client-cas":
+            if not isinstance(data, dict) or set(data) != {"name", "certificate"} or not all(
+                isinstance(value, str) and value for value in data.values()
+            ):
+                raise HttpError(400, "Provide name and certificate") from None
+            return data, None
         if not isinstance(data, dict) or set(data) not in (
             {"ca", "csr"}, {"ca", "public_key", "common_name"}
         ) or not all(isinstance(value, str) and value for value in data.values()):
@@ -561,7 +578,8 @@ class ConsoleHandler(BaseHTTPRequestHandler):
         body = (
             self._notice()
             + '<p class="warn">API keys are stored in plaintext in the YAML configuration. '
-            "Protect access to this file and its backups.</p>"
+            "Protect access to this file and its backups. Every API key can issue client certificates "
+            "and add trusted client CAs for all mTLS services.</p>"
             f'<form method="post" action="/api-keys/create">{csrf}'
             f'<input type="hidden" name="nonce" value="{esc(session.api_key_nonce)}">'
             "<button>Generate key</button></form>"
@@ -906,13 +924,16 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                     raise HttpError(404, "Unknown API key")
                 return self._back("/api-keys", msg="API key details updated")
             if path == "/ca/client/create":
-                store.create_client_ca(form.get("name", ""), form.get("profile", ""), trust=form.get("trust") == "1")
+                with platform.lock:
+                    store.create_client_ca(form.get("name", ""), form.get("profile", ""), trust=form.get("trust") == "1")
                 return self._back("/ca/client", msg=f"Client CA {form['name']} created")
             if path == "/ca/client/trust":
-                store.trust_certificate(form.get("name", ""), form.get("pem", "").encode())
+                with platform.lock:
+                    store.trust_certificate(form.get("name", ""), form.get("pem", "").encode())
                 return self._back("/ca/client", msg="CA certificate trusted")
             if path == "/ca/client/untrust":
-                store.untrust(form.get("name", ""))
+                with platform.lock:
+                    store.untrust(form.get("name", ""))
                 return self._back("/ca/client", msg="CA certificate removed from the trusted list")
             if path == "/ca/client/issue":
                 csr, public_key = form.get("csr", "").strip(), form.get("public_key", "").strip()

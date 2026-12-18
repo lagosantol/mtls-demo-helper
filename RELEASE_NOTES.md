@@ -1,5 +1,18 @@
 # Release notes
 
+## 0.7.0
+
+### Added
+
+- Register trusted client CA certificates using the bearer-authenticated
+  `POST /api/v1/trusted-client-cas` API. Trust applies to new connections
+  across all mTLS services without a restart.
+
+### Security note
+
+- Existing API keys can now add trusted client CAs as well as issue client
+  certificates. Protect and revoke keys accordingly.
+
 ## 0.6.0
 
 ### Added

@@ -4,7 +4,7 @@ An offline demonstration platform for mutual TLS. It runs configurable
 certificate authorities and TLS/mTLS services on separate ports, and is
 managed from a web console. It needs no cloud account.
 
-> **Version: 0.6.0.** Implemented so far: the PKI, the YAML
+> **Version: 0.7.0.** Implemented so far: the PKI, the YAML
 > configuration, TCP ECHO, HTTP and MQTT services over mTLS, the HTTPS console
 > (`https://127.0.0.1:8443/`, login `admin`, password printed once at first start)
 > and the CA download (`http://127.0.0.1:8880/ca/<profile>`). See
@@ -144,7 +144,7 @@ the YAML file. For an older configuration containing `console.password_hash`,
 stop the platform, replace that field with `password: "your-new-demo-password"`,
 then restart. The previous password cannot be recovered from its hash.
 
-## Certificate issuance API
+## Certificate APIs
 
 Generate an API key on the web administration console's **API keys** page,
 then select the eye to reveal and copy its secret. Keep it secret. The
@@ -162,6 +162,25 @@ use `POST /api/v1/certificates` over HTTPS with an `Authorization: Bearer
 The response contains the PEM certificate in the `certificate` JSON property.
 Verify the console server's CA; the HTTP CA download is unauthenticated.
 Submitting a public key does not prove possession of its private key.
+
+### Register a trusted client CA
+
+Use the same API key to send `POST /api/v1/trusted-client-cas` over HTTPS with
+`Content-Type: application/json` and a JSON body containing `name` and
+`certificate`, for example `{"name": "partner-ca", "certificate": "<PEM CA certificate>"}`.
+The certificate must be a single PEM-encoded CA certificate with the
+`CA=true` basic constraint and a supported public key. The name must begin
+with a letter or digit and contain at most 64 letters, digits, dots,
+underscores, or hyphens. JSON must escape the PEM's newlines as `\n`.
+
+On success the response is HTTP 201 with `{"name": "partner-ca"}`. An existing
+trusted CA name is not replaced (HTTP 409); invalid input returns HTTP 400.
+The JSON request body is limited to 256 KiB (HTTP 413 if exceeded).
+The CA is added to the same global trust list as the console and applies to
+new mTLS connections without restarting services. Existing connections are not
+re-authenticated. All API keys can both issue certificates and add trusted
+client CAs, so anyone holding a key can expand client access to every mTLS
+service; protect and revoke keys accordingly.
 
 ## Security
 
