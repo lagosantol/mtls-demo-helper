@@ -28,6 +28,7 @@ from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.x509.oid import NameOID
 
+from mtls_demo_helper import __version__
 from mtls_demo_helper.config.settings import SERVICE_TYPES, ServiceSpec, default_service_name
 from mtls_demo_helper.pki.authority import certificate_pem, fingerprint_sha256
 from mtls_demo_helper.profiles import PROFILES, get_profile
@@ -47,7 +48,8 @@ STYLE = """
   line-height:1.5;color-scheme:light}*{box-sizing:border-box}
 body{margin:0;display:flex;min-height:100vh}a{color:#1555b0;text-decoration-thickness:1px;text-underline-offset:3px}
 a:hover{color:#103b7a}nav{background:#142239;color:#fff;padding:2rem 1rem;flex:0 0 15rem}
-nav b{display:block;padding:0 .75rem 1.8rem;letter-spacing:.02em}
+nav .brand{padding:0 .75rem 1.8rem}nav .brand b{display:block;letter-spacing:.02em}
+nav .version{display:block;color:#d5e0ef;font-size:.85rem}
 nav a{display:block;color:#d5e0ef;padding:.7rem .75rem;margin:.2rem 0;border-radius:.5rem;text-decoration:none}
 nav a:hover,nav a.on{background:#2c4363;color:#fff}nav a.on{font-weight:700}
 nav form{margin:.9rem .75rem}nav button{background:transparent;color:#fff;border:1px solid #aebdd0}
@@ -85,7 +87,7 @@ summary{cursor:pointer;color:#1555b0;font-weight:600}.copy-result{margin-left:.5
 .api-key-field{display:flex;align-items:center;gap:.4rem;min-width:18rem}
 .api-key-field input:not([type=hidden]){min-width:0;margin:0;font-family:ui-monospace,Consolas,monospace}
 .api-key-field button{flex:none}
-@media(max-width:760px){body{display:block}nav{padding:1rem}nav b{padding:.2rem .5rem .7rem}
+@media(max-width:760px){body{display:block}nav{padding:1rem}nav .brand{padding:.2rem .5rem .7rem}
   nav a{display:inline-block;margin:.15rem}nav form{display:inline-block;margin:.15rem .5rem}
   main{padding:1.5rem 1rem}td,th{padding:.65rem}}
 """
@@ -470,11 +472,13 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             def link(href: str, label: str) -> str:
                 return f'<a href="{href}"{" class=on aria-current=page" if href == active else ""}>{esc(label)}</a>'
             nav = (
-                "<nav><b>mtls-demo-helper</b>" + link("/", "Dashboard")
+                f'<nav><div class="brand"><b>mtls-demo-helper</b><span class="version">'
+                f'Version {esc(__version__)}</span></div>' + link("/", "Dashboard")
                 + link("/ca/server", "Server Certificates") + link("/ca/client", "Trusted Client CAs")
                 + link("/client-certificates", "Client Certificates")
                 + link("/api-keys", "API keys")
                 + link("/services", "Services")
+                + link("/about", "About")
                 + f'<form method="post" action="/logout"><input type="hidden" name="csrf" value="{esc(session.csrf)}">'
                 "<button>Log out</button></form></nav>"
             )
@@ -543,6 +547,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             return self._services(session)
         if path == "/api-keys":
             return self._api_keys(session)
+        if path == "/about":
+            body = f"<p>mtls-demo-helper</p><p>Version: {esc(__version__)}</p>"
+            return self._send(200, self._page("About", body, session, "/about"))
         if (match := re.fullmatch(r"/services/([^/]+)", path)):
             return self._service(unquote(match.group(1)), session)
         if (match := re.fullmatch(r"/download/server/([^/]+)\.crt", path)):

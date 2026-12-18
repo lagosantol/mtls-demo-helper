@@ -16,6 +16,7 @@ from urllib.parse import urlencode
 
 import pytest
 
+from mtls_demo_helper import __version__
 from mtls_demo_helper.app import DemoPlatform
 from mtls_demo_helper.profiles import PROFILES
 
@@ -132,7 +133,7 @@ def test_console_authenticates_configured_unicode_password(platform):
     "path,title",
     [("/", "Dashboard"), ("/ca/server", "Server Certificates"),
      ("/ca/client", "Trusted Client CAs"), ("/client-certificates", "Client Certificates"),
-     ("/api-keys", "API keys"), ("/services", "Services")],
+     ("/api-keys", "API keys"), ("/services", "Services"), ("/about", "About")],
 )
 def test_console_flat_navigation(platform, path, title):
     browser = Browser(platform)
@@ -145,8 +146,9 @@ def test_console_flat_navigation(platform, path, title):
     assert [(href, label) for href, _, label in links] == [
         ("/", "Dashboard"), ("/ca/server", "Server Certificates"),
         ("/ca/client", "Trusted Client CAs"), ("/client-certificates", "Client Certificates"),
-        ("/api-keys", "API keys"), ("/services", "Services"),
+        ("/api-keys", "API keys"), ("/services", "Services"), ("/about", "About"),
     ]
+    assert f'<b>mtls-demo-helper</b><span class="version">Version {__version__}</span>' in nav
     active = [(href, attrs) for href, attrs, _ in links if re.search(r'\baria-current=(?:"page"|page)', attrs)]
     assert len(active) == 1 and active[0][0] == path
     assert re.search(r'\bclass=(?:"on"|on)', active[0][1])
@@ -154,6 +156,15 @@ def test_console_flat_navigation(platform, path, title):
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page
     assert '<a class="skip" href="#main">Skip to content</a>' in page
     assert "@media(max-width:760px)" in page
+
+
+def test_about_page_requires_login_and_displays_version(platform):
+    browser = Browser(platform)
+    assert browser.request("GET", "/about")[0] == 303
+    browser.login(platform.test_password)
+    status, page, _ = browser.request("GET", "/about")
+    assert status == 200
+    assert f"<p>Version: {__version__}</p>" in page
 
 
 def test_console_dashboard_stat_cards_and_empty_events(platform):

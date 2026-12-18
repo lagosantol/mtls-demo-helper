@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.8.0.dev0
+
+### Added
+
+- Show the running version in the console navigation and a new About page.
+
 ## 0.7.0
 
 ### Added
