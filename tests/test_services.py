@@ -208,6 +208,15 @@ def test_default_service_accepts_both_tls_versions(platform, tmp_path, client_tl
 
 
 def test_ml_dsa_only_supports_tls_13():
-    assert ServiceSpec(name="pq", type="tcp-echo", port=9, profile="ml-dsa-87").tls_version == "1.3"
-    with pytest.raises(ValueError):
-        ServiceSpec(name="pq", type="tcp-echo", port=9, profile="ml-dsa-87", tls_version="1.2-1.3")
+    for profile in ("ml-dsa-44", "ml-dsa-65", "ml-dsa-87"):
+        assert ServiceSpec(name="pq", type="tcp-echo", port=9, profile=profile).tls_version == "1.3"
+        with pytest.raises(ValueError):
+            ServiceSpec(name="pq", type="tcp-echo", port=9, profile=profile, tls_version="1.2-1.3")
+
+
+def test_service_rejects_server_identity_with_another_ml_dsa_profile(platform):
+    identity = platform.store.ensure_server_identity("ml-dsa-44", ["localhost"])
+    spec = ServiceSpec(name="pq", type="tcp-echo", port=free_port(), profile="ml-dsa-65")
+
+    with pytest.raises(ValueError, match="does not match profile ml-dsa-65"):
+        platform.manager.start(spec, identity=identity)

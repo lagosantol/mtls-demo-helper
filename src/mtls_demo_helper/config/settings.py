@@ -131,8 +131,8 @@ def default_server_names() -> list[str]:
     return names
 
 
-def default_service_name(service_type: str, profile: str) -> str:
-    prefix = {"tcp-echo": "echo", "http": "http"}[service_type]
+def default_service_name(service_type: str, profile: str, mode: str = "generic") -> str:
+    prefix = {"tcp-echo": "echo", "http": "http", "mqtt": f"mqtt-{mode}"}[service_type]
     return f"{prefix}-{get_profile(profile).id}"
 
 
@@ -143,12 +143,17 @@ def default_services() -> list[ServiceSpec]:
         ("ecdsa-secp256k1", 22), ("eddsa-ed25519", 31),
         ("ml-dsa-44", 44), ("ml-dsa-65", 65), ("ml-dsa-87", 87),
     )
+    services = (
+        ("tcp-echo", "", 9000), ("http", "", 9100),
+        ("mqtt", "generic", 9200), ("mqtt", "aws", 9300), ("mqtt", "azure", 9400),
+    )
     return [
         ServiceSpec(
-            name=default_service_name(kind, profile),
+            name=default_service_name(kind, profile, mode),
             type=kind, port=base + offset, profile=profile,
+            options={"mode": mode} if mode else {},
         )
-        for kind, base in (("tcp-echo", 9000), ("http", 9100))
+        for kind, mode, base in services
         for profile, offset in offsets
     ]
 

@@ -430,7 +430,7 @@ def test_console_runs_a_service_lifecycle(platform):
     assert browser.request("GET", "/services/echo")[0] == 404
 
 
-@pytest.mark.parametrize("kind", ["tcp-echo"])
+@pytest.mark.parametrize("kind", ["tcp-echo", "http", "mqtt"])
 def test_console_creates_service(platform, kind):
     browser = Browser(platform)
     browser.login(platform.test_password)
@@ -451,10 +451,11 @@ def test_service_form_displays_editable_default_name(platform):
     _, page, _ = browser.request("GET", "/services")
     assert 'data-service-create' in page
     assert '<input name="name" value="echo-rsa-2048"' in page
-    assert "ML-DSA-87 requires 1.3" in page
-    assert '<option data-name-prefix="echo">tcp-echo</option>' in page
-    assert "mqtt" not in page.lower()
-    assert '<option data-name-prefix="http">http</option>' in page
+    assert "ECDSA-secp256k1 requires 1.2" in page
+    for kind, prefix in (("tcp-echo", "echo"), ("http", "http"), ("mqtt", "mqtt-generic")):
+        assert f'<option data-name-prefix="{prefix}">{kind}</option>' in page
+    for mode in ("generic", "aws", "azure"):
+        assert f'<option value="{mode}" data-name-prefix="mqtt-{mode}">' in page
 
 
 def test_service_form_updates_suggestions_without_overwriting_edits(platform, tmp_path):
@@ -483,13 +484,17 @@ function select(field, value) {
   values.push(nameInput.value);
 }
 select('profile', 'ecdsa-secp256r1');
-select('profile', 'ml-dsa-87');
+select('type', 'http');
+select('type', 'mqtt');
+select('mqtt_mode', 'aws');
+select('mqtt_mode', 'azure');
 nameInput.value = 'custom-name';
 nameInput.dispatchEvent(new Event('input', {bubbles: true}));
-select('profile', 'rsa-4096');
+select('profile', 'rsa-3072');
+select('type', 'tcp-echo');
 nameInput.value = '';
 nameInput.dispatchEvent(new Event('input', {bubbles: true}));
-select('profile', 'ecdsa-secp384r1');
+select('type', 'mqtt');
 document.body.textContent = JSON.stringify(values);
 </script>
 """
@@ -502,26 +507,32 @@ document.body.textContent = JSON.stringify(values);
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=env, check=True,
     )
     assert (
-        '["echo-rsa-2048","echo-ecdsa-secp256r1","echo-ml-dsa-87","custom-name",""]'
+        '["echo-rsa-2048","echo-ecdsa-secp256r1","http-ecdsa-secp256r1",'
+        '"mqtt-generic-ecdsa-secp256r1","mqtt-aws-ecdsa-secp256r1","mqtt-azure-ecdsa-secp256r1",'
+        '"custom-name","custom-name",""]'
     ) in result.stdout
 
 
 @pytest.mark.parametrize(
-    ("profile", "submitted_name", "expected"),
+    ("kind", "mode", "profile", "submitted_name", "expected"),
     [
-        ("ecdsa-secp256r1", "", "echo-ecdsa-secp256r1"),
-        ("eddsa-ed25519", "   ", "echo-eddsa-ed25519"),
-        ("ml-dsa-87", None, "echo-ml-dsa-87"),
-        ("rsa-2048", "custom", "custom"),
+        ("tcp-echo", None, "ecdsa-secp256r1", "", "echo-ecdsa-secp256r1"),
+        ("http", None, "ecdsa-secp256r1", "   ", "http-ecdsa-secp256r1"),
+        ("mqtt", None, "ecdsa-secp256r1", None, "mqtt-generic-ecdsa-secp256r1"),
+        ("mqtt", "aws", "ecdsa-secp256r1", "", "mqtt-aws-ecdsa-secp256r1"),
+        ("mqtt", "azure", "ed25519", "", "mqtt-azure-eddsa-ed25519"),
+        ("mqtt", "azure", "ecdsa-secp256r1", "custom", "custom"),
     ],
 )
-def test_console_service_name_default(platform, profile, submitted_name, expected):
+def test_console_service_name_default(platform, kind, mode, profile, submitted_name, expected):
     browser = Browser(platform)
     browser.login(platform.test_password)
     form = {
-        "csrf": browser.csrf(), "type": "tcp-echo", "profile": profile,
+        "csrf": browser.csrf(), "type": kind, "profile": profile,
         "port": str(free_port()), "tls_version": "1.3",
     }
+    if mode is not None:
+        form["mqtt_mode"] = mode
     if submitted_name is not None:
         form["name"] = submitted_name
     status, _, location = browser.request("POST", "/services/create", form)
@@ -534,7 +545,7 @@ def test_console_rejects_duplicate_generated_name(platform):
     browser = Browser(platform)
     browser.login(platform.test_password)
     form = {
-        "csrf": browser.csrf(), "name": "", "type": "tcp-echo", "profile": "ecdsa-secp256r1",
+        "csrf": browser.csrf(), "name": "", "type": "http", "profile": "ecdsa-secp256r1",
         "port": str(free_port()),
     }
     assert "msg=" in browser.request("POST", "/services/create", form)[2]
@@ -542,7 +553,154 @@ def test_console_rejects_duplicate_generated_name(platform):
     status, _, location = browser.request("POST", "/services/create", form)
     assert status == 303 and "err=" in location
     assert len(platform.settings.services) == 1
-    assert platform.manager.runtime("echo-ecdsa-secp256r1").status == "running"
+    assert platform.manager.runtime("http-ecdsa-secp256r1").status == "running"
+
+
+def test_console_secp256k1_uses_tls_12_and_rejects_tls_13(platform):
+    browser = Browser(platform)
+    browser.login(platform.test_password)
+    form = {
+        "csrf": browser.csrf(), "name": "", "type": "http",
+        "profile": "ecdsa-secp256k1", "port": str(free_port()), "tls_version": "",
+    }
+    assert "msg=" in browser.request("POST", "/services/create", form)[2]
+    assert platform.spec("http-ecdsa-secp256k1").tls_version == "1.2"
+    form.update(name="invalid-tls", port=str(free_port()), tls_version="1.3")
+    assert "err=" in browser.request("POST", "/services/create", form)[2]
+    assert not any(s.name == "invalid-tls" for s in platform.settings.services)
+
+
+@pytest.mark.parametrize("mode", ["generic", "aws", "azure"])
+def test_console_configures_mqtt_mode(platform, mode):
+    browser = Browser(platform)
+    browser.login(platform.test_password)
+    status, _, location = browser.request(
+        "POST", "/services/create",
+        {"csrf": browser.csrf(), "name": "broker", "type": "mqtt", "port": str(free_port()),
+         "profile": "ecdsa-secp256r1", "tls_version": "1.3", "mqtt_mode": mode,
+         "mqtt_echo_delay": "0.25"},
+    )
+    assert status == 303 and "msg=" in location
+    assert platform.spec("broker").options == {"mode": mode, "echo_delay": 0.25}
+    assert DemoPlatform(platform.config_path).spec("broker").options == {"mode": mode, "echo_delay": 0.25}
+    assert f"MQTT mode {mode}" in browser.request("GET", "/services/broker")[1]
+
+
+def test_mqtt_page_displays_messages_and_publishes_with_csrf(platform, monkeypatch):
+    browser = Browser(platform)
+    browser.login(platform.test_password)
+    csrf = browser.csrf()
+    _, _, location = browser.request(
+        "POST", "/services/create",
+        {"csrf": csrf, "name": "broker", "type": "mqtt", "port": str(free_port()),
+         "profile": "ecdsa-secp256r1", "mqtt_mode": "aws"},
+    )
+    assert "msg=" in location
+    runtime = platform.manager.runtime("broker")
+    snapshot = runtime.snapshot()
+    snapshot["mqtt_messages"] = [{
+        "time": "12:00", "identity": "<device>", "topic": "topic/<device>",
+        "payload": "<script>alert(1)</script>",
+    }]
+    monkeypatch.setattr(runtime, "snapshot", lambda: snapshot)
+    calls = []
+
+    def publish(name, identity, payload):
+        calls.append((name, identity, payload))
+        return "$aws/things/device-1/shadow/update/delta"
+
+    monkeypatch.setattr(platform.manager, "publish_mqtt", publish)
+    status, page, _ = browser.request("GET", "/services/broker")
+    assert status == 200 and "Recent D2C messages" in page and "Publish C2D message" in page
+    assert "&lt;device&gt;" in page and "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    assert "<script>alert(1)</script>" not in page
+    assert 'http-equiv="refresh"' not in page
+    form = {"csrf": "wrong", "identity": "device-1", "payload": "hello"}
+    assert browser.request("POST", "/services/broker/publish", form)[0] == 403
+    assert not calls
+    form["csrf"] = csrf
+    status, _, location = browser.request("POST", "/services/broker/publish", form)
+    assert status == 303 and "msg=" in location
+    assert calls == [("broker", "device-1", "hello")]
+
+    def fail(*args):
+        raise ValueError("Invalid MQTT identity")
+
+    monkeypatch.setattr(platform.manager, "publish_mqtt", fail)
+    status, _, location = browser.request("POST", "/services/broker/publish", form)
+    assert status == 303 and "/services/broker?err=" in location
+
+
+@pytest.mark.parametrize(
+    "mode,publish_topic,subscribe_topic",
+    [
+        ("generic", "device/device-1/d2c", "device/device-1/c2d"),
+        ("aws", "$aws/things/device-1/shadow/update", "$aws/things/device-1/shadow/update/delta"),
+        ("azure", "devices/device-1/messages/events/", "devices/device-1/messages/devicebound/"),
+    ],
+)
+def test_mqtt_console_real_device_roundtrip(platform, tmp_path, mode, publish_topic, subscribe_topic):
+    import queue
+    import threading
+
+    import paho.mqtt.client as mqtt
+    from test_services import Device
+
+    platform.store.create_client_ca("lab", "ecdsa-secp256r1")
+    device = Device(platform, tmp_path, "lab", "ecdsa-secp256r1", "device-1")
+    browser = Browser(platform)
+    browser.login(platform.test_password)
+    csrf, port = browser.csrf(), free_port()
+    _, _, location = browser.request(
+        "POST", "/services/create",
+        {"csrf": csrf, "name": "broker", "type": "mqtt", "port": str(port),
+         "profile": "ecdsa-secp256r1", "mqtt_mode": mode, "mqtt_echo_delay": "0.05"},
+    )
+    assert "msg=" in location
+    connected = threading.Event()
+    subscriptions, messages = queue.Queue(), queue.Queue()
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="web-test", reconnect_on_failure=False)
+    ca = platform.store.data_dir / "server-ca" / "ecdsa-secp256r1" / "ca.crt"
+    client.tls_set(ca_certs=str(ca), certfile=str(device.cert), keyfile=str(device.key))
+    client.on_connect = lambda _c, _u, _f, reason, _p: connected.set() if not reason.is_failure else None
+    client.on_subscribe = lambda _c, _u, mid, reasons, _p: subscriptions.put((mid, reasons))
+    client.on_message = lambda _c, _u, msg: messages.put((msg.topic, msg.payload))
+    try:
+        assert client.connect("localhost", port) == mqtt.MQTT_ERR_SUCCESS
+        client.loop_start()
+        assert connected.wait(10)
+        result, mid = client.subscribe(subscribe_topic, qos=1)
+        assert result == mqtt.MQTT_ERR_SUCCESS
+        ack_mid, reasons = subscriptions.get(timeout=10)
+        assert ack_mid == mid and not reasons[0].is_failure
+        _, _, location = browser.request(
+            "POST", "/services/broker/publish",
+            {"csrf": csrf, "identity": "device-1", "payload": "hello device"},
+        )
+        assert "msg=" in location
+        assert messages.get(timeout=10) == (subscribe_topic, b"hello device")
+        sent = client.publish(publish_topic, b"hello console", qos=1)
+        sent.wait_for_publish(timeout=10)
+        assert sent.is_published()
+        assert messages.get(timeout=10) == (subscribe_topic, b"hello console")
+        assert wait_for(lambda: "hello console" in browser.request("GET", "/services/broker")[1])
+        page = browser.request("GET", "/services/broker")[1]
+        assert publish_topic in page and "device-1" in page
+    finally:
+        client.disconnect()
+        client.loop_stop()
+
+
+def test_console_rejects_invalid_mqtt_echo_delay(platform):
+    browser = Browser(platform)
+    browser.login(platform.test_password)
+    status, _, location = browser.request(
+        "POST", "/services/create",
+        {"csrf": browser.csrf(), "name": "broker", "type": "mqtt", "port": str(free_port()),
+         "profile": "ecdsa-secp256r1", "mqtt_mode": "generic", "mqtt_echo_delay": "-1"},
+    )
+    assert status == 303 and "err=" in location
+    assert not platform.settings.services
 
 
 @pytest.mark.parametrize("kind", ["tcp-in", "tcp-out"])

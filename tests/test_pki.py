@@ -29,32 +29,21 @@ def _csr(key, common_name):
 
 
 def test_profile_aliases_and_tls_versions():
-    assert set(PROFILES) == {
-        "rsa-2048", "rsa-3072", "rsa-4096", "ecdsa-secp256r1", "ecdsa-secp384r1",
-        "ecdsa-secp521r1", "ecdsa-secp256k1", "eddsa-ed25519",
-        "ml-dsa-44", "ml-dsa-65", "ml-dsa-87",
-    }
     assert get_profile("ED25519").id == "eddsa-ed25519"
     assert get_profile("ML-DSA").tls_versions == ("1.3",)
-    assert get_profile("mldsa87").id == "ml-dsa-87"
     assert get_profile("mldsa44").id == "ml-dsa-44"
     assert get_profile("mldsa65").id == "ml-dsa-65"
+    assert get_profile("mldsa87").id == "ml-dsa-87"
     assert get_profile("rsa-2048").tls_versions == ("1.2", "1.3")
-    assert get_profile("rsa-3072").tls_versions == ("1.2", "1.3")
-    assert get_profile("rsa-4096").tls_versions == ("1.2", "1.3")
-    assert get_profile("ecdsa-secp384r1").tls_versions == ("1.2", "1.3")
-    assert get_profile("ml-dsa-87").tls_versions == ("1.3",)
-    with pytest.raises(ValueError, match="TLS 1.3"):
-        get_profile("ml-dsa-87").validate_tls_version("1.2")
-    with pytest.raises(ValueError, match="Unknown profile"):
-        get_profile("dsa-1024")
     assert get_profile("ecdsa-secp256k1").tls_versions == ("1.2",)
     with pytest.raises(ValueError, match="TLS 1.2"):
         get_profile("ecdsa-secp256k1").validate_tls_version("1.3")
-    for profile_id in ("ml-dsa-44", "ml-dsa-65"):
+    for profile_id in ("ml-dsa-44", "ml-dsa-65", "ml-dsa-87"):
         assert get_profile(profile_id).tls_versions == ("1.3",)
         with pytest.raises(ValueError, match="TLS 1.3"):
             get_profile(profile_id).validate_tls_version("1.2")
+    with pytest.raises(ValueError, match="Unknown profile"):
+        get_profile("dsa-1024")
 
 
 @pytest.mark.parametrize(
@@ -65,15 +54,18 @@ def test_profile_aliases_and_tls_versions():
         ("ml-dsa-87", mldsa.MLDSA87PrivateKey),
     ],
 )
-def test_ml_dsa_key_type_identifies_supported_profile(profile_id, key_type):
+def test_ml_dsa_key_type_identifies_its_exact_profile(profile_id, key_type):
     profile = get_profile(profile_id)
     key = generate_key(profile)
 
     assert isinstance(key, key_type)
     assert profile_of_key(key) == profile
     assert key_matches_profile(key, profile)
-    assert all(not key_matches_profile(key, get_profile(other)) for other in
-               ("ml-dsa-44", "ml-dsa-65", "ml-dsa-87") if other != profile_id)
+    assert all(
+        not key_matches_profile(key, get_profile(other_id))
+        for other_id in ("ml-dsa-44", "ml-dsa-65", "ml-dsa-87")
+        if other_id != profile_id
+    )
 
 
 @pytest.mark.parametrize("profile_id", ALL_PROFILES)

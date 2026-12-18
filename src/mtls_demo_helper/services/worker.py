@@ -4,7 +4,7 @@
 
 Started by the service manager with the OpenSSL policy of its profile. It writes
 one JSON event per line to stdout and reads JSON commands from stdin
-(``disconnect``, ``stop``); closing stdin also stops it.
+(``disconnect``, ``publish_mqtt``, ``stop``); closing stdin also stops it.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from typing import Any
 
 from mtls_demo_helper.profiles import get_profile
 from mtls_demo_helper.services.registry import REGISTRY
+from mtls_demo_helper.services.mqtt_broker import MqttBrokerService
 from mtls_demo_helper.services.server import ServerConfig, TlsServer
 from mtls_demo_helper.tls import check_policy
 
@@ -38,6 +39,17 @@ async def run(config: ServerConfig) -> int:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
 
+    async def publish_mqtt(command: dict[str, Any]) -> None:
+        request_id = command.get("request_id")
+        try:
+            if not isinstance(service, MqttBrokerService):
+                raise ValueError("Service is not an MQTT broker")
+            topic = await service.publish_admin(command.get("identity"), command.get("payload"))
+        except Exception as exc:
+            emit("mqtt_publish_result", request_id=request_id, ok=False, error=str(exc))
+        else:
+            emit("mqtt_publish_result", request_id=request_id, ok=True, topic=topic)
+
     def read_commands() -> None:
         for line in sys.stdin:
             try:
@@ -50,6 +62,8 @@ async def run(config: ServerConfig) -> int:
                 break
             if command.get("cmd") == "disconnect" and isinstance(command.get("id"), int):
                 loop.call_soon_threadsafe(server.disconnect, command["id"])
+            elif command.get("cmd") == "publish_mqtt":
+                loop.call_soon_threadsafe(lambda cmd=command: asyncio.create_task(publish_mqtt(cmd)))
         loop.call_soon_threadsafe(stop.set)
 
     try:

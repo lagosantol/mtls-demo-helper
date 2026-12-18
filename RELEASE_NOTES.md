@@ -1,5 +1,46 @@
 # Release notes
 
+## 0.6.0.dev0
+
+### Added
+
+- Responsive console styling, dashboard summaries and recent events, with
+  optional copy buttons and action confirmations.
+- HTTPS client certificate issuance API using named client CAs and console-managed
+  API keys, plus OpenSSL demo commands for PowerShell and POSIX shell.
+- mTLS HTTP request-display service and MQTT broker; TCP IN and TCP OUT are removed.
+- Project skeleton for `mtls-demo-helper`: package layout, `mtls-demo-helper` command
+  placeholder, tests, CI and documentation.
+- Design of the platform in `docs/architecture.md`.
+- TLS mode `1.2-1.3` (accept both versions) is the default for classical profiles;
+  ML-DSA-44, ML-DSA-65 and ML-DSA-87 use TLS 1.3 only.
+- Defaults: 55 services (TCP ECHO, HTTP and three MQTT modes for eleven profiles)
+  in a new configuration, and one trusted client CA per profile named and issued as
+  `CN=TestClientCA-<profile>`, created at start-up when missing.
+- Phase 2: HTTPS console (TLS 1.3, password login, CSRF-protected forms, session
+  cookie) with dashboard, server CA, client CA (create, issue from a CSR or a public
+  key + CN, trust/untrust) and service pages (create, start, stop, delete,
+  disconnect a client, connection events, instance log); educational HTTP CA
+  download `GET /ca/<profile>` on port 8880.
+- Phase 1: the six profiles (RSA-2048/4096, ECDSA secp256r1/secp384r1,
+  EdDSA-Ed25519, ML-DSA-87), PKI store, YAML configuration with a generated admin
+  password, one worker process per service with the right OpenSSL policy, TCP ECHO
+  over mTLS (TLS 1.2/1.3), client disconnection, service stop, and `init`/`run`.
+
+### Notes
+
+- The console password and API keys are stored in plaintext in the YAML for
+  demonstration. Older password hashes must be replaced with a new plaintext
+  password, and hash-only API key entries must be removed and re-created.
+- Existing TCP IN and TCP OUT configuration entries must be removed or replaced
+  with TCP ECHO before startup.
+- Existing configurations retain their service definitions and ports. New
+  configurations use the port ranges and profile offsets listed in the README.
+- ML-DSA key support requires `cryptography` 47.0 or newer; TLS requires
+  Python linked with OpenSSL 3.5 or newer.
+- ECDSA-secp256k1 services require TLS 1.2; compatible client support is needed.
+
+
 ## 0.5.0.dev0
 
 - Add an HTTP request-display service over mTLS, with one default instance

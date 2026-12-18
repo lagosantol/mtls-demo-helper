@@ -15,7 +15,7 @@ from mtls_demo_helper.config.settings import ConfigError, load_settings, save_se
 
 
 def test_version():
-    assert __version__ == "0.5.0.dev0"
+    assert __version__ == "0.6.0.dev0"
 
 
 def test_parser_accepts_config_path_and_command(tmp_path):
@@ -33,14 +33,6 @@ def test_parser_accepts_debug_before_or_after_run(arguments):
 
 def test_parser_defaults_to_info_logging():
     assert build_parser().parse_args(["run"]).debug is False
-
-
-@pytest.mark.parametrize("service_type", ["mqtt"])
-def test_unsupported_service_type_is_rejected(service_type):
-    from mtls_demo_helper.config.settings import ServiceSpec
-
-    with pytest.raises(ConfigError, match="unknown type"):
-        ServiceSpec(name="unsupported", type=service_type, port=9001, profile="rsa-2048")
 
 
 def test_cli_reports_progress_before_configuration_error(tmp_path):
@@ -238,16 +230,29 @@ def test_init_creates_a_trusted_client_ca_per_profile_and_default_services(tmp_p
         ("ml-dsa-44", 44), ("ml-dsa-65", 65), ("ml-dsa-87", 87),
     ]
     expected_services = [
-        (f"{prefix}-{profile}", kind, base + offset, profile, {})
-        for prefix, kind, base in (("echo", "tcp-echo", 9000), ("http", "http", 9100))
+        (f"{prefix}-{profile}", kind, base + offset, profile, {"mode": mode} if mode else {})
+        for prefix, kind, base, mode in [
+            ("echo", "tcp-echo", 9000, ""),
+            ("http", "http", 9100, ""),
+            ("mqtt-generic", "mqtt", 9200, "generic"),
+            ("mqtt-aws", "mqtt", 9300, "aws"),
+            ("mqtt-azure", "mqtt", 9400, "azure"),
+        ]
         for profile, offset in offsets
     ]
     assert [
         (s.name, s.type, s.port, s.profile, s.options) for s in platform.settings.services
     ] == expected_services
-    assert len({s.port for s in platform.settings.services}) == 22
+    assert len({s.port for s in platform.settings.services}) == 55
     assert all(s.enabled for s in platform.settings.services)
-    assert next(s for s in platform.settings.services if s.profile == "ml-dsa-87").tls_version == "1.3"
+    assert next(s for s in platform.settings.services if s.profile == "ecdsa-secp256k1").tls_version == "1.2"
+    assert {
+        (s.profile, s.port) for s in platform.settings.services if s.profile.startswith("ml-dsa-")
+    } == {
+        (profile, base + offset)
+        for profile, offset in [("ml-dsa-44", 44), ("ml-dsa-65", 65), ("ml-dsa-87", 87)]
+        for base in (9000, 9100, 9200, 9300, 9400)
+    }
 
 
 def test_existing_service_configuration_is_not_expanded_or_rewritten(tmp_path):

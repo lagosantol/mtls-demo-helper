@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from collections import deque
 from dataclasses import asdict
 from typing import Any
@@ -18,6 +19,7 @@ from typing import Any
 from mtls_demo_helper.config.settings import ServiceSpec
 from mtls_demo_helper.pki.store import PKIStore, ServerIdentity
 from mtls_demo_helper.profiles import get_profile
+from mtls_demo_helper.services.mqtt_broker import MAX_ADMIN_PAYLOAD, _IDENTITY
 from mtls_demo_helper.services.processjob import ProcessTreeJob
 from mtls_demo_helper.services.server import ServerConfig
 from mtls_demo_helper.tls import openssl_config_for
@@ -26,6 +28,8 @@ LOGGER = logging.getLogger(__name__)
 HISTORY = 1000
 START_TIMEOUT = 30.0
 STOP_TIMEOUT = 10.0
+MQTT_PUBLISH_TIMEOUT = 5.0
+MQTT_MESSAGE_HISTORY = 100
 
 CONNECTION_EVENTS = {"attempt", "connect", "denied", "disconnect"}
 
@@ -40,6 +44,8 @@ class ServiceRuntime:
         self.started_at = time.time()
         self.logs: deque[dict[str, Any]] = deque(maxlen=HISTORY)
         self.events: deque[dict[str, Any]] = deque(maxlen=HISTORY)
+        self.mqtt_messages: deque[dict[str, Any]] = deque(maxlen=MQTT_MESSAGE_HISTORY)
+        self.mqtt_pending: dict[str, dict[str, Any] | None] = {}
         self.clients: dict[int, dict[str, Any]] = {}
         self.process: subprocess.Popen[str] | None = None
         self.job: ProcessTreeJob | None = None
@@ -62,6 +68,12 @@ class ServiceRuntime:
                 self.logs.append({"time": record.get("time"), "level": "error", "message": self.error})
             elif event == "stopped":
                 self.status = "stopped"
+            elif event == "mqtt_message":
+                self.mqtt_messages.append(record)
+            elif event == "mqtt_publish_result":
+                request_id = record.get("request_id")
+                if request_id in self.mqtt_pending:
+                    self.mqtt_pending[request_id] = record
             if event in CONNECTION_EVENTS:
                 self.events.append(record)
                 if event == "connect":
@@ -94,6 +106,7 @@ class ServiceRuntime:
                 "status": self.status,
                 "error": self.error,
                 "clients": list(self.clients.values()),
+                "mqtt_messages": list(self.mqtt_messages),
             }
 
 
@@ -210,6 +223,50 @@ class ServiceManager:
             except (OSError, ValueError):
                 return False
         return True
+
+    def publish_mqtt(self, name: str, identity: str, payload: str) -> str:
+        """Publish a C2D message and wait for the worker's broker acknowledgement."""
+        runtime = self.runtime(name)
+        if runtime.spec.type != "mqtt":
+            raise ValueError(f"Service {name!r} is not an MQTT broker")
+        if not isinstance(identity, str) or not _IDENTITY.fullmatch(identity):
+            raise ValueError("Invalid MQTT identity")
+        if not isinstance(payload, str):
+            raise ValueError("MQTT payload must be text")
+        try:
+            size = len(payload.encode("utf-8"))
+        except UnicodeEncodeError as exc:
+            raise ValueError("MQTT payload must be valid UTF-8") from exc
+        if size > MAX_ADMIN_PAYLOAD:
+            raise ValueError(f"MQTT payload exceeds {MAX_ADMIN_PAYLOAD} bytes")
+        request_id = uuid.uuid4().hex
+        with runtime.changed:
+            if runtime.status != "running":
+                raise RuntimeError(f"Service {name!r} is not running")
+            runtime.mqtt_pending[request_id] = None
+        try:
+            if not self._send(runtime, {
+                "cmd": "publish_mqtt", "request_id": request_id,
+                "identity": identity, "payload": payload,
+            }):
+                raise RuntimeError(f"Service {name!r} is not running")
+            with runtime.changed:
+                deadline = time.monotonic() + MQTT_PUBLISH_TIMEOUT
+                while runtime.mqtt_pending[request_id] is None:
+                    if runtime.status != "running":
+                        raise RuntimeError(runtime.error or f"Service {name!r} stopped")
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError("MQTT publish acknowledgement timed out")
+                    runtime.changed.wait(remaining)
+                result = runtime.mqtt_pending[request_id]
+                assert result is not None
+                if result.get("ok") is True and isinstance(result.get("topic"), str):
+                    return result["topic"]
+                raise RuntimeError(str(result.get("error") or "MQTT publish failed"))
+        finally:
+            with runtime.changed:
+                del runtime.mqtt_pending[request_id]
 
     def disconnect(self, name: str, client_id: int) -> None:
         runtime = self.runtime(name)

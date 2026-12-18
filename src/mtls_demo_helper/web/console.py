@@ -96,14 +96,15 @@ if (serviceForm) {
   const name = serviceForm.elements.name;
   const type = serviceForm.elements.type;
   const profile = serviceForm.elements.profile;
+  const mode = serviceForm.elements.mqtt_mode;
   let edited = false;
   name.addEventListener('input', () => { edited = true; });
   const suggestName = () => {
     if (edited) return;
-    const option = type.selectedOptions[0];
+    const option = type.value === 'mqtt' ? mode.selectedOptions[0] : type.selectedOptions[0];
     name.value = option.dataset.namePrefix + '-' + profile.value;
   };
-  [type, profile].forEach(input => input.addEventListener('change', suggestName));
+  [type, profile, mode].forEach(input => input.addEventListener('change', suggestName));
 }
 document.querySelectorAll('form[data-confirm]').forEach(form => {
   form.addEventListener('submit', event => {
@@ -179,6 +180,7 @@ if (refreshSeconds > 0) {
     const active = document.activeElement;
     if (!document.hidden && (active === document.body || active === document.documentElement)
         && Date.now() - lastInteraction > 10000
+        && !document.querySelector('[data-mqtt-publish] input[name="identity"]:not(:placeholder-shown), [data-mqtt-publish] textarea:not(:placeholder-shown)')
         && !document.querySelector('details[open]') && !String(window.getSelection())) {
       window.location.reload();
     }
@@ -763,13 +765,17 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             )
         first_profile = next(iter(PROFILES.values())).id
 
-        def prefix(kind: str) -> str:
-            return default_service_name(kind, first_profile).removesuffix("-" + first_profile)
+        def prefix(kind: str, mode: str = "generic") -> str:
+            return default_service_name(kind, first_profile, mode).removesuffix("-" + first_profile)
 
         types = "".join(
             f'<option data-name-prefix="{esc(prefix(t))}">{esc(t)}</option>' for t in SERVICE_TYPES
         )
         profiles = "".join(f'<option value="{p.id}">{esc(p.label)}</option>' for p in PROFILES.values())
+        modes = "".join(
+            f'<option value="{mode}" data-name-prefix="{esc(prefix("mqtt", mode))}">{label}</option>'
+            for mode, label in (("generic", "Generic"), ("aws", "AWS IoT"), ("azure", "Azure IoT Hub"))
+        )
         initial_name = default_service_name(SERVICE_TYPES[0], first_profile)
         body = (
             "<table><tr><th>Name</th><th>Type</th><th>Port</th><th>Profile</th><th>TLS</th><th>Status</th></tr>"
@@ -780,7 +786,11 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             '<label>Port <input name="port" type="number" min="1" max="65535" required></label>'
             f"<label>Profile (one per port) <select name=profile>{profiles}</select></label>"
             '<label>TLS version <select name=tls_version><option value="">profile default</option><option>1.3</option><option>1.2</option><option>1.2-1.3</option></select>'
-            " (ML-DSA-87 requires 1.3)</label>"
+            " (ML-DSA requires 1.3; ECDSA-secp256k1 requires 1.2)</label>"
+            '<label>MQTT broker mode (ignored for other service types) '
+            f'<select name="mqtt_mode">{modes}</select></label>'
+            '<label>MQTT echo delay in seconds (ignored for other service types) '
+            '<input name="mqtt_echo_delay" type="number" min="0" step="any" placeholder="3"></label>'
             "<button>Create and start</button></form></fieldset>"
         )
         self._send(200, self._page("Services", self._notice() + body, session, "/services", refresh=0))
@@ -796,7 +806,7 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             snap = runtime.snapshot()
             logs, events = list(runtime.logs), list(runtime.events)
         except KeyError:
-            snap = {"status": "stopped", "clients": [], "error": None}
+            snap = {"status": "stopped", "clients": [], "error": None, "mqtt_messages": []}
             logs, events = [], []
         csrf = self._csrf(session)
         base = f"/services/{quote(name)}"
@@ -824,19 +834,45 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             for e in reversed(events[-200:])
         )
         log_text = "\n".join(f"{e['time']} [{e['level']}] {e['message']}" for e in logs[-300:])
+        mqtt_controls = ""
+        if spec.type == "mqtt":
+            message_rows = "".join(
+                f"<tr><td>{esc(message['time'])}</td><td>{esc(message['identity'])}</td>"
+                f"<td><code>{esc(message['topic'])}</code></td><td><pre>{esc(message['payload'])}</pre></td></tr>"
+                for message in reversed(snap.get("mqtt_messages", []))
+            )
+            mqtt_controls = (
+                "<h2>Publish C2D message</h2>"
+                "<p>Publish UTF-8 text (up to 65,536 bytes) to the device's C2D topic for this MQTT mode. "
+                "The device must be subscribed to receive it.</p>"
+                f'<form method="post" action="{base}/publish" data-mqtt-publish>{csrf}'
+                '<label>Device identity <input name="identity" placeholder="Device identity" required></label>'
+                '<label>Message <textarea name="payload" placeholder="Message" required></textarea></label>'
+                "<button>Publish</button></form>"
+                "<h2>Recent D2C messages</h2>"
+                "<p>Showing previews of the last 100 messages received since this service started. "
+                f'<a href="{base}">Refresh</a></p>'
+                "<table><tr><th>Time</th><th>Device identity</th><th>Topic</th><th>Message preview</th></tr>"
+                + message_rows + "</table>"
+            )
         body = (
             self._notice()
             + f"<p>{esc(spec.type)} on port {spec.port} · {esc(get_profile(spec.profile).label)} · TLS {esc(spec.tls_version)}"
-            + f" · status {self._status_cell(snap)}"
+            + (f" · MQTT mode {esc(spec.options.get('mode', 'generic'))}" if spec.type == "mqtt" else "")
+            +
+            f" · status {self._status_cell(snap)}"
             + (f' · <span class="ko">{esc(snap["error"])}</span>' if snap.get("error") else "")
             + f"</p><p>{action}</p>"
+            + mqtt_controls
+            +
             "<h2>Connected clients</h2><table><tr><th>Id</th><th>CN</th><th>Peer</th><th>TLS</th><th>Since</th><th></th></tr>"
             + clients + "</table>"
             "<h2>Connection events</h2><table><tr><th>Time</th><th>Event</th><th>Id</th><th>CN</th><th>Peer</th><th>Details</th></tr>"
             + event_rows + "</table>"
             f"<h2>Instance log</h2><pre>{esc(log_text)}</pre>"
         )
-        self._send(200, self._page(f"Service {name}", body, session, "/services", refresh=3))
+        self._send(200, self._page(f"Service {name}", body, session, "/services", refresh=3,
+                                   noscript_refresh=spec.type != "mqtt"))
 
     # POST actions
 
@@ -898,9 +934,13 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 options = {}
                 service_type = form.get("type", "")
                 profile = form.get("profile", "")
+                if service_type == "mqtt":
+                    options["mode"] = form.get("mqtt_mode", "generic")
+                    if form.get("mqtt_echo_delay", "").strip():
+                        options["echo_delay"] = float(form["mqtt_echo_delay"])
                 name = form.get("name", "")
                 if not name.strip() and service_type in SERVICE_TYPES:
-                    name = default_service_name(service_type, profile)
+                    name = default_service_name(service_type, profile, options.get("mode", "generic"))
                 spec = ServiceSpec(
                     name=name, type=service_type, port=int(form.get("port", "0") or 0),
                     profile=profile, tls_version=form.get("tls_version", ""),
@@ -908,8 +948,14 @@ class ConsoleHandler(BaseHTTPRequestHandler):
                 )
                 platform.add_service(spec)
                 return self._back(f"/services/{quote(spec.name)}", msg="Service started")
-            if (match := re.fullmatch(r"/services/([^/]+)/(start|stop|remove|disconnect)", path)):
+            if (match := re.fullmatch(r"/services/([^/]+)/(start|stop|remove|disconnect|publish)", path)):
                 name, action = unquote(match.group(1)), match.group(2)
+                if action == "publish":
+                    try:
+                        topic = platform.manager.publish_mqtt(name, form.get("identity", ""), form.get("payload", ""))
+                        return self._back(f"/services/{quote(name)}", msg=f"Published to {topic}")
+                    except (ValueError, RuntimeError, TimeoutError, OSError) as exc:
+                        return self._back(f"/services/{quote(name)}", err=str(exc))
                 if action == "start":
                     platform.start_service(name)
                     return self._back("/" if dashboard_action else f"/services/{quote(name)}", msg="Service started")

@@ -9,5 +9,5 @@ system_default = system_default_sect
 [system_default_sect]
 MinProtocol = TLSv1.2
 MaxProtocol = TLSv1.3
-Groups = X25519:secp256r1:secp384r1
+Groups = X25519:secp256r1:secp384r1:secp521r1:secp256k1
 Options = NoTicket

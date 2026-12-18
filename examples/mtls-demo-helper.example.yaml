@@ -20,7 +20,7 @@ ca_download:               # unauthenticated, educational only
 
 services:
   - name: echo-ecdsa
-    type: tcp-echo
+    type: tcp-echo         # tcp-echo | http | mqtt
     port: 9012
     profile: ecdsa-secp256r1   # see README for all profiles and default ports
     tls_version: "1.2-1.3"  # 1.2 | 1.3 | 1.2-1.3 (default for classical profiles)
@@ -29,3 +29,11 @@ services:
     port: 9087
     profile: ml-dsa-87
     tls_version: "1.3"     # ML-DSA-87 requires TLS 1.3
+  # Optional MQTT broker:
+  # - name: mqtt-generic
+  #   type: mqtt
+  #   port: 8883
+  #   profile: ecdsa-secp256r1
+  #   options:
+  #     mode: generic     # generic | aws | azure
+  #     echo_delay: 3.0   # seconds before echoing a published message

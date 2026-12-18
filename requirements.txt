@@ -1,5 +1,7 @@
 cryptography>=47.0
 PyYAML>=6.0
+amqtt==0.12.1
+paho-mqtt
 pytest
 pytest-asyncio
 pytest-cov

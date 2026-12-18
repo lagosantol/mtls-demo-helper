@@ -2,7 +2,7 @@
 
 These are commands to run interactively, not scripts. They create an ECDSA
 client key, request a client certificate from the API, and connect to the TCP
-ECHO service. Run either the PowerShell or the `sh` sequence.
+ECHO and HTTP services. Run either the PowerShell or the `sh` sequence.
 
 **Demo only:** the examples use `curl -k` for the administration API and
 download the server CA over unauthenticated HTTP without checking its
@@ -12,8 +12,9 @@ the API key. Use these commands only in an isolated demo environment.
 ## Preparation
 
 1. Start `mtls-demo-helper run`. Ensure the default `echo-ecdsa-secp256r1`
-   TCP ECHO service is running on port 9012. Existing configurations keep their
-   old services and may need to be updated manually.
+   TCP ECHO service is running on port 9012 and the default
+   `http-ecdsa-secp256r1` service is running on port 9112. Existing
+   configurations keep their old services and may need to be updated manually.
 2. In **API keys**, generate a key and reveal its value with the eye. Ensure
    the client CA `TestClientCA-ecdsa-secp256r1` exists and is trusted.
 3. Use a new private working directory. Commands create `client.key`,
@@ -82,6 +83,13 @@ check the instance log in the web UI:
 openssl s_client -connect localhost:9012 -servername localhost -verify_hostname localhost -verify_return_error -CAfile server-ca.crt -cert client.crt -key client.key -quiet
 ```
 
+Send an HTTP request and observe the response and instance log:
+
+```powershell
+"GET /index.html?device=openssl HTTP/1.1`r`nHost: localhost`r`nX-Demo: openssl`r`nConnection: close`r`n`r`n" |
+  openssl s_client -connect localhost:9112 -servername localhost -verify_hostname localhost -verify_return_error -CAfile server-ca.crt -cert client.crt -key client.key -quiet -ign_eof
+```
+
 Finally, connect without a client certificate. No application data should be
 received; inspect the `denied` event on the TCP ECHO service page:
 
@@ -130,6 +138,13 @@ and check the instance log:
 
 ```sh
 openssl s_client -connect localhost:9012 -servername localhost -verify_hostname localhost -verify_return_error -CAfile server-ca.crt -cert client.crt -key client.key -quiet
+```
+
+Send an HTTP request and check its response and the instance log:
+
+```sh
+printf 'GET /index.html?device=openssl HTTP/1.1\r\nHost: localhost\r\nX-Demo: openssl\r\nConnection: close\r\n\r\n' |
+  openssl s_client -connect localhost:9112 -servername localhost -verify_hostname localhost -verify_return_error -CAfile server-ca.crt -cert client.crt -key client.key -quiet -ign_eof
 ```
 
 Test a connection without a client certificate and check the `denied` event in
